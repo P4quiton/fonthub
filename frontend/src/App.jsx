@@ -1,5 +1,4 @@
-
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Route, Routes } from 'react-router'
 
 import Header from './components/layout/Header'
@@ -24,6 +23,13 @@ function App() {
   const [user, setUser] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const editorUnsavedChangesRef = useRef(false)
+
+
+  const handleEditorUnsavedChanges = useCallback((hasChanges) => {
+    editorUnsavedChangesRef.current = hasChanges
+  }, [])
+
 
   useEffect(() => {
     let active = true
@@ -72,15 +78,34 @@ function App() {
     }
   }
 
+
   async function handleLogout() {
+    // Antes de cerrar sesión, comprobar si el editor
+    // contiene cambios que todavía no se han respaldado.
+    if (editorUnsavedChangesRef.current) {
+      const confirmed = window.confirm(
+        'Tienes cambios pendientes en FontHub Studio.\n\n' +
+        'Si cierras sesión, podrías perder el proyecto actual.\n\n' +
+        '¿Deseas cerrar sesión de todas formas?',
+      )
+
+      if (!confirmed) return
+    }
+
     try {
       setError('')
+
       await signOut()
       setUser(null)
     } catch (err) {
-      setError(err.message)
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo cerrar sesión.',
+      )
     }
   }
+
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -133,7 +158,11 @@ function App() {
             {/* Editor tipográfico */}
             <Route
               path="/editor"
-              element={<EditorPage />}
+              element={
+                <EditorPage
+                  onUnsavedChangesChange={handleEditorUnsavedChanges}
+                />
+              }
             />
 
             <Route path="/publicar" element={<PublishFontPage />} />

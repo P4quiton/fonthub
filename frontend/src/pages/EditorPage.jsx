@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useBlocker } from 'react-router'
 import { createFontProject } from '../features/editor/models/createFontProject'
 import GlyphCanvas from '../features/editor/components/GlyphCanvas'
 import { pressableStyles } from '../components/ui/pressableStyles'
@@ -24,7 +25,7 @@ function getProjectSnapshot(project) {
 }
 
 
-function EditorPage() {
+function EditorPage({ onUnsavedChangesChange }) {
     const [project, setProject] = useState(() => createFontProject())
     const [past, setPast] = useState([])
     const [future, setFuture] = useState([])
@@ -34,12 +35,101 @@ function EditorPage() {
     const [projectMessage, setProjectMessage] = useState('')
     const [projectError, setProjectError] = useState('')
     const fileInputRef = useRef(null)
+    const navigationDialogRef = useRef(null)
 
     const [savedSnapshot, setSavedSnapshot] = useState(() => getProjectSnapshot(project))
     const [backupRequested, setBackupRequested] = useState(false)
     const currentSnapshot = useMemo(() => getProjectSnapshot(project), [project])
 
     const hasUnsavedChanges = currentSnapshot !== savedSnapshot
+
+
+    useEffect(() => {
+        // Informar a App si el proyecto tiene
+        // modificaciones pendientes.
+        onUnsavedChangesChange?.(hasUnsavedChanges)
+
+        return () => {
+            // Cuando el editor se desmonta, ya no hay
+            // un proyecto abierto que proteger aquí.
+            onUnsavedChangesChange?.(false)
+        }
+    }, [hasUnsavedChanges, onUnsavedChangesChange])
+
+
+    const blocker = useBlocker(
+        ({ currentLocation, nextLocation }) =>
+            hasUnsavedChanges &&
+            (
+                currentLocation.pathname !== nextLocation.pathname ||
+                currentLocation.search !== nextLocation.search
+            ),
+    )
+
+    useEffect(() => {
+        if (blocker.state !== 'blocked') return
+
+        const dialog = navigationDialogRef.current
+        if (!dialog) return
+
+        const previousFocus = document.activeElement
+
+        const buttons = Array.from(
+            dialog.querySelectorAll('button:not([disabled])'),
+        )
+
+        const firstButton = buttons[0]
+        const lastButton = buttons.at(-1)
+
+        // Enfocar la opción segura al abrir el diálogo.
+        firstButton?.focus()
+
+        function handleDialogKeyDown(event) {
+            if (event.key === 'Escape') {
+                event.preventDefault()
+                blocker.reset()
+                return
+            }
+
+            if (event.key !== 'Tab' || buttons.length === 0) {
+                return
+            }
+
+            // Mantener el foco dentro del diálogo.
+            if (event.shiftKey) {
+                if (
+                    document.activeElement === firstButton ||
+                    !dialog.contains(document.activeElement)
+                ) {
+                    event.preventDefault()
+                    lastButton.focus()
+                }
+            } else if (
+                document.activeElement === lastButton ||
+                !dialog.contains(document.activeElement)
+            ) {
+                event.preventDefault()
+                firstButton.focus()
+            }
+        }
+
+        document.addEventListener(
+            'keydown',
+            handleDialogKeyDown,
+        )
+
+        return () => {
+            document.removeEventListener(
+                'keydown',
+                handleDialogKeyDown,
+            )
+
+            // Restaurar el foco cuando sea posible.
+            if (previousFocus?.isConnected) {
+                previousFocus.focus()
+            }
+        }
+    }, [blocker])
 
     const glyphs = Object.values(project.glyphs)
     const selectedGlyph = project.glyphs[String(selectedUnicode)]
@@ -403,6 +493,75 @@ function EditorPage() {
 
     return (
         <main className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6">
+
+            {blocker.state === 'blocked' && (
+                <div
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+                >
+                    <div
+                        ref={navigationDialogRef}
+                        role="alertdialog"
+                        aria-modal="true"
+                        aria-labelledby="unsaved-navigation-title"
+                        aria-describedby="unsaved-navigation-description"
+                        className="w-full max-w-md rounded-xl border-4 border-black bg-white p-6 shadow-[8px_8px_0_#000]"
+                    >
+                        <div className="mb-4 flex items-center gap-3">
+                            <span
+                                aria-hidden="true"
+                                className="flex h-12 w-12 items-center justify-center rounded-lg border-2 border-black bg-yellow-300 text-2xl"
+                            >
+                                !
+                            </span>
+
+                            <h2
+                                id="unsaved-navigation-title"
+                                className="text-2xl font-black"
+                            >
+                                Cambios sin guardar
+                            </h2>
+                        </div>
+
+                        <p
+                            id="unsaved-navigation-description"
+                            className="mb-6 font-medium text-gray-700"
+                        >
+                            Has realizado modificaciones en tu fuente que todavía
+                            no están respaldadas en un archivo JSON.
+                            Si sales del editor, perderás esos cambios.
+                        </p>
+
+                        <div className="flex flex-wrap justify-end gap-3">
+                            <button
+                                type="button"
+                                onClick={() => blocker.reset()}
+                                className={`
+                                    ${pressableStyles}
+                                    cursor-pointer rounded-lg border-2 border-black
+                                    bg-green-200 px-4 py-3 text-sm font-black
+                                    hover:bg-green-300
+                                `}
+                            >
+                                Permanecer en el editor
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => blocker.proceed()}
+                                className={`
+                                    ${pressableStyles}
+                                    cursor-pointer rounded-lg border-2 border-black
+                                    bg-red-300 px-4 py-3 text-sm font-black
+                                    hover:bg-red-400
+                                `}
+                            >
+                                Salir sin guardar
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
             {/* Encabezado */}
             <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
                 <div>
@@ -422,7 +581,7 @@ function EditorPage() {
                 <span className="rounded-lg border-2 border-black bg-white px-4 py-2 text-sm font-bold">
                     {hasUnsavedChanges
                         ? 'Proyecto local · Cambios pendientes'
-                        :backupRequested
+                        : backupRequested
                             ? 'Descarga JSON solicitada · Verifica el archivo'
                             : 'Proyecto local · Sin cambios pendientes'}
                 </span>
