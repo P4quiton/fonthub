@@ -1,21 +1,163 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useBlocker } from 'react-router'
 import { createFontProject } from '../features/editor/models/createFontProject'
 import GlyphCanvas from '../features/editor/components/GlyphCanvas'
 import { pressableStyles } from '../components/ui/pressableStyles'
 import { lineToQuadratic, closeToQuadratic } from '../features/editor/utils/bezierUtils'
 import { moveContourNode } from '../features/editor/utils/moveContourNode'
 import { downloadProjectFont } from '../features/editor/utils/exportFont'
+import { downloadFontProject, parseFontProject } from '../features/editor/utils/projectStorage'
 
-function EditorPage() {
+
+/**
+ * Representa el contenido editable del proyecto.
+ *
+ * Excluimos updatedAt porque cambiar esa fecha
+ * no significa que la geometría sea diferente.
+ */
+function getProjectSnapshot(project) {
+    return JSON.stringify({
+        id: project.id,
+        metadata: project.metadata,
+        metrics: project.metrics,
+        glyphs: project.glyphs,
+    })
+}
+
+
+function EditorPage({ onUnsavedChangesChange }) {
     const [project, setProject] = useState(() => createFontProject())
     const [past, setPast] = useState([])
     const [future, setFuture] = useState([])
     const [selectedUnicode, setSelectedUnicode] = useState(65)
     const [exportMessage, setExportMessage] = useState('')
     const [exportError, setExportError] = useState('')
+    const [projectMessage, setProjectMessage] = useState('')
+    const [projectError, setProjectError] = useState('')
+    const fileInputRef = useRef(null)
+    const navigationDialogRef = useRef(null)
+
+    const [savedSnapshot, setSavedSnapshot] = useState(() => getProjectSnapshot(project))
+    const [backupRequested, setBackupRequested] = useState(false)
+    const currentSnapshot = useMemo(() => getProjectSnapshot(project), [project])
+
+    const hasUnsavedChanges = currentSnapshot !== savedSnapshot
+
+
+    useEffect(() => {
+        // Informar a App si el proyecto tiene
+        // modificaciones pendientes.
+        onUnsavedChangesChange?.(hasUnsavedChanges)
+
+        return () => {
+            // Cuando el editor se desmonta, ya no hay
+            // un proyecto abierto que proteger aquí.
+            onUnsavedChangesChange?.(false)
+        }
+    }, [hasUnsavedChanges, onUnsavedChangesChange])
+
+
+    const blocker = useBlocker(
+        ({ currentLocation, nextLocation }) =>
+            hasUnsavedChanges &&
+            (
+                currentLocation.pathname !== nextLocation.pathname ||
+                currentLocation.search !== nextLocation.search
+            ),
+    )
+
+    useEffect(() => {
+        if (blocker.state !== 'blocked') return
+
+        const dialog = navigationDialogRef.current
+        if (!dialog) return
+
+        const previousFocus = document.activeElement
+
+        const buttons = Array.from(
+            dialog.querySelectorAll('button:not([disabled])'),
+        )
+
+        const firstButton = buttons[0]
+        const lastButton = buttons.at(-1)
+
+        // Enfocar la opción segura al abrir el diálogo.
+        firstButton?.focus()
+
+        function handleDialogKeyDown(event) {
+            if (event.key === 'Escape') {
+                event.preventDefault()
+                blocker.reset()
+                return
+            }
+
+            if (event.key !== 'Tab' || buttons.length === 0) {
+                return
+            }
+
+            // Mantener el foco dentro del diálogo.
+            if (event.shiftKey) {
+                if (
+                    document.activeElement === firstButton ||
+                    !dialog.contains(document.activeElement)
+                ) {
+                    event.preventDefault()
+                    lastButton.focus()
+                }
+            } else if (
+                document.activeElement === lastButton ||
+                !dialog.contains(document.activeElement)
+            ) {
+                event.preventDefault()
+                firstButton.focus()
+            }
+        }
+
+        document.addEventListener(
+            'keydown',
+            handleDialogKeyDown,
+        )
+
+        return () => {
+            document.removeEventListener(
+                'keydown',
+                handleDialogKeyDown,
+            )
+
+            // Restaurar el foco cuando sea posible.
+            if (previousFocus?.isConnected) {
+                previousFocus.focus()
+            }
+        }
+    }, [blocker])
 
     const glyphs = Object.values(project.glyphs)
     const selectedGlyph = project.glyphs[String(selectedUnicode)]
+
+    const [editorSession, setEditorSession] = useState(0)
+
+
+    useEffect(() => {
+        if (!hasUnsavedChanges) return
+
+        function handleBeforeUnload(event) {
+            event.preventDefault()
+            event.returnValue = ''
+        }
+
+        window.addEventListener(
+            'beforeunload',
+            handleBeforeUnload,
+        )
+
+        return () => {
+            window.removeEventListener(
+                'beforeunload',
+                handleBeforeUnload,
+            )
+        }
+    }, [hasUnsavedChanges])
+
 
     function handleContourComplete(commands) {
         const glyphKey = String(selectedUnicode)
@@ -44,13 +186,7 @@ function EditorPage() {
     }
 
 
-    function handleNodeMove(
-        contourIndex,
-        commandIndex,
-        x,
-        y,
-        pointType = 'anchor',
-    ) {
+    function handleNodeMove(contourIndex, commandIndex, x, y, pointType = 'anchor') {
         const glyphKey = String(selectedUnicode)
         const currentGlyph = project.glyphs[glyphKey]
 
@@ -197,6 +333,144 @@ function EditorPage() {
     }
 
 
+    function handleSaveProject() {
+        setProjectMessage('')
+        setProjectError('')
+
+        try {
+            const filename = downloadFontProject(project)
+
+            // Tomamos como referencia el contenido exportado.
+            // La descarga se inició, pero el navegador no
+            // confirma que el archivo quedó en el disco.
+            setSavedSnapshot(currentSnapshot)
+            setBackupRequested(true)
+
+            setProjectMessage(
+                `Descarga solicitada: ${filename}. ` +
+                'Comprueba que el archivo JSON exista en tu carpeta de descargas.',
+            )
+        } catch (error) {
+            console.error('Error al guardar proyecto:', error)
+
+            setProjectError(
+                error instanceof Error
+                    ? error.message
+                    : 'No se pudo guardar el proyecto.',
+            )
+        }
+    }
+
+
+
+    async function handleOpenProject(event) {
+        const file = event.target.files?.[0]
+
+        if (!file) return
+
+        setProjectMessage('')
+        setProjectError('')
+
+        try {
+            // Limitar el tamaño antes de leer el archivo.
+            if (file.size > 5 * 1024 * 1024) {
+                throw new Error(
+                    'El archivo supera el límite de 5 MB.',
+                )
+            }
+
+            if (!file.name.toLowerCase().endsWith('.json')) {
+                throw new Error(
+                    'Selecciona un archivo de proyecto JSON.',
+                )
+            }
+
+            const content = await file.text()
+
+            // La validación ocurre antes de modificar el editor.
+            const restoredProject = parseFontProject(content)
+
+
+            if (hasUnsavedChanges) {
+                const confirmed = window.confirm(
+                    'Tienes cambios sin guardar en el proyecto actual.\n\n' +
+                    'Si abres otro proyecto, perderás esos cambios.\n\n' +
+                    '¿Deseas continuar?',
+                )
+
+                if (!confirmed) return
+            }
+
+            const firstUnicode = Object.keys(
+                restoredProject.glyphs,
+            )
+                .map(Number)
+                .sort((a, b) => a - b)[0]
+
+            setProject(restoredProject)
+            setSavedSnapshot(getProjectSnapshot(restoredProject))
+            setEditorSession((previous) => previous + 1)
+            setBackupRequested(false)
+            setSelectedUnicode(
+                restoredProject.glyphs['65']
+                    ? 65
+                    : firstUnicode,
+            )
+
+            // El historial anterior no pertenece al proyecto abierto.
+            setPast([])
+            setFuture([])
+
+            setExportMessage('')
+            setExportError('')
+
+            setProjectMessage(
+                `Proyecto abierto: ${restoredProject.metadata.familyName}`,
+            )
+        } catch (error) {
+            console.error('Error al abrir proyecto:', error)
+
+            setProjectError(
+                error instanceof Error
+                    ? error.message
+                    : 'No se pudo abrir el proyecto.',
+            )
+        } finally {
+            // Permite seleccionar el mismo archivo nuevamente.
+            event.target.value = ''
+        }
+    }
+
+    function handleNewProject() {
+        if (hasUnsavedChanges) {
+            const confirmed = window.confirm(
+                'Tienes cambios pendientes.\n\n' +
+                'Si creas un nuevo proyecto, perderás los cambios actuales.\n\n' +
+                '¿Deseas continuar?',
+            )
+
+            if (!confirmed) return
+        }
+
+        const newProject = createFontProject()
+
+        setProject(newProject)
+        setSavedSnapshot(getProjectSnapshot(newProject))
+        setEditorSession((previous) => previous + 1)
+        setBackupRequested(false)
+        setSelectedUnicode(65)
+
+        setPast([])
+        setFuture([])
+
+        setExportMessage('')
+        setExportError('')
+        setProjectError('')
+        setProjectMessage('Nuevo proyecto creado. Todavía no tiene un respaldo JSON.')
+    }
+
+
+
     function handleUndo() {
         if (past.length === 0) return
 
@@ -219,6 +493,75 @@ function EditorPage() {
 
     return (
         <main className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6">
+
+            {blocker.state === 'blocked' && (
+                <div
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+                >
+                    <div
+                        ref={navigationDialogRef}
+                        role="alertdialog"
+                        aria-modal="true"
+                        aria-labelledby="unsaved-navigation-title"
+                        aria-describedby="unsaved-navigation-description"
+                        className="w-full max-w-md rounded-xl border-4 border-black bg-white p-6 shadow-[8px_8px_0_#000]"
+                    >
+                        <div className="mb-4 flex items-center gap-3">
+                            <span
+                                aria-hidden="true"
+                                className="flex h-12 w-12 items-center justify-center rounded-lg border-2 border-black bg-yellow-300 text-2xl"
+                            >
+                                !
+                            </span>
+
+                            <h2
+                                id="unsaved-navigation-title"
+                                className="text-2xl font-black"
+                            >
+                                Cambios sin guardar
+                            </h2>
+                        </div>
+
+                        <p
+                            id="unsaved-navigation-description"
+                            className="mb-6 font-medium text-gray-700"
+                        >
+                            Has realizado modificaciones en tu fuente que todavía
+                            no están respaldadas en un archivo JSON.
+                            Si sales del editor, perderás esos cambios.
+                        </p>
+
+                        <div className="flex flex-wrap justify-end gap-3">
+                            <button
+                                type="button"
+                                onClick={() => blocker.reset()}
+                                className={`
+                                    ${pressableStyles}
+                                    cursor-pointer rounded-lg border-2 border-black
+                                    bg-green-200 px-4 py-3 text-sm font-black
+                                    hover:bg-green-300
+                                `}
+                            >
+                                Permanecer en el editor
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => blocker.proceed()}
+                                className={`
+                                    ${pressableStyles}
+                                    cursor-pointer rounded-lg border-2 border-black
+                                    bg-red-300 px-4 py-3 text-sm font-black
+                                    hover:bg-red-400
+                                `}
+                            >
+                                Salir sin guardar
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
             {/* Encabezado */}
             <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
                 <div>
@@ -236,11 +579,29 @@ function EditorPage() {
                 </div>
 
                 <span className="rounded-lg border-2 border-black bg-white px-4 py-2 text-sm font-bold">
-                    Proyecto local · Sin guardar
+                    {hasUnsavedChanges
+                        ? 'Proyecto local · Cambios pendientes'
+                        : backupRequested
+                            ? 'Descarga JSON solicitada · Verifica el archivo'
+                            : 'Proyecto local · Sin cambios pendientes'}
                 </span>
             </div>
 
             <div className="mb-5 flex flex-wrap items-center gap-3">
+
+                <button
+                    type="button"
+                    onClick={handleNewProject}
+                    className={`
+                        ${pressableStyles}
+                        cursor-pointer rounded-lg border-2 border-black
+                        bg-yellow-200 px-4 py-2 text-sm font-black
+                        hover:bg-yellow-300
+                    `}
+                >
+                    Nuevo proyecto
+                </button>
+
                 <button
                     type="button"
                     onClick={handleUndo}
@@ -276,6 +637,42 @@ function EditorPage() {
                 >
                     ↷ Rehacer contorno
                 </button>
+
+
+                <button
+                    type="button"
+                    onClick={handleSaveProject}
+                    className={`
+                        ${pressableStyles}
+                        cursor-pointer rounded-lg border-2 border-black
+                        bg-blue-200 px-4 py-2 text-sm font-black
+                        hover:bg-blue-300
+                    `}
+                >
+                    Guardar proyecto
+                </button>
+
+                <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className={`
+                        ${pressableStyles}
+                        cursor-pointer rounded-lg border-2 border-black
+                        bg-purple-200 px-4 py-2 text-sm font-black
+                        hover:bg-purple-300
+                    `}
+                >
+                    Abrir proyecto
+                </button>
+
+                <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".json,application/json"
+                    onChange={handleOpenProject}
+                    className="sr-only"
+                    aria-label="Seleccionar proyecto JSON"
+                />
 
 
                 <button
@@ -317,6 +714,25 @@ function EditorPage() {
             )}
 
 
+            {projectMessage && (
+                <p
+                    role="status"
+                    className="mb-5 rounded-lg border-2 border-black bg-blue-100 p-3 text-sm font-bold"
+                >
+                    {projectMessage}
+                </p>
+            )}
+
+            {projectError && (
+                <p
+                    role="alert"
+                    className="mb-5 rounded-lg border-2 border-red-700 bg-red-100 p-3 text-sm font-bold text-red-800"
+                >
+                    {projectError}
+                </p>
+            )}
+
+
             <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_280px]">
                 {/* Área principal */}
                 <section className="min-w-0">
@@ -341,7 +757,7 @@ function EditorPage() {
                         {/* Lienzo vectorial reutilizable*/}
                         <div className="p-4 sm:p-6">
                             <GlyphCanvas
-                                key={selectedUnicode}
+                                key={`${editorSession}-${selectedUnicode}`}
                                 glyph={selectedGlyph}
                                 metrics={project.metrics}
                                 onContourComplete={handleContourComplete}
