@@ -1,61 +1,170 @@
+
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Headers':
+    'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'GET, OPTIONS',
+}
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+function jsonResponse(
+  body: Record<string, unknown>,
+  status = 200,
+) {
+  return Response.json(body, {
+    status,
+    headers: {
+      ...corsHeaders,
+      'Cache-Control': 'no-store',
+    },
+  })
 }
 
 Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
+  if (req.method === 'OPTIONS') {
+    return new Response(null, {
+      status: 204,
+      headers: corsHeaders,
+    })
+  }
 
   if (req.method !== 'GET') {
-    return new Response(JSON.stringify({ error: 'Método no permitido' }), { status: 405, headers: corsHeaders })
+    return jsonResponse(
+      { error: 'Método no permitido' },
+      405,
+    )
   }
 
   const url = new URL(req.url)
   const fontId = url.searchParams.get('id')
 
-  if (!fontId) {
-    return new Response(JSON.stringify({ error: 'Falta el ID de la fuente' }), { status: 400, headers: corsHeaders })
+  if (!fontId || !UUID_PATTERN.test(fontId)) {
+    return jsonResponse(
+      { error: 'ID de fuente no válido' },
+      400,
+    )
   }
 
-  const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? ''
-  const supabaseKey = JSON.parse(Deno.env.get('SUPABASE_PUBLISHABLE_KEYS') || '{}').default
-    || Deno.env.get('SUPABASE_PUBLISHABLE_KEY') || Deno.env.get('SUPABASE_ANON_KEY') || ''
-  
-  const supabaseClient = createClient(supabaseUrl, supabaseKey)
+  // Estas credenciales permanecen exclusivamente
+  // dentro de la Edge Function.
 
-  // 1. Buscar la fuente en la base de datos
-  const { data: font, error: dbError } = await supabaseClient
-    .from('fonts')
-    .select('price, file_url, name')
-    .eq('id', fontId)
-    .eq('status', 'published')
-    .single()
+  const supabaseUrl = Deno.env.get('SUPABASE_URL')
+  const secretKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
 
-  if (dbError || !font) {
-    return new Response(JSON.stringify({ error: 'Fuente no encontrada' }), { status: 404, headers: corsHeaders })
+  if (!supabaseUrl || !secretKey) {
+    console.error('Falta la configuración privada de Supabase.')
+
+    return jsonResponse(
+      { error: 'Servicio de descargas no disponible' },
+      503,
+    )
   }
 
-  // 2. Verificar si es de pago (por ahora bloqueamos las de pago)
-  if (Number(font.price) > 0) {
-    return new Response(JSON.stringify({ error: 'Esta fuente es de pago. Módulo de compras en desarrollo.' }), { status: 403, headers: corsHeaders })
-  }
-
-  // 3. Generar la URL firmada por 60 segundos (1 minuto) para descargar
-  const { data: signedUrlData, error: urlError } = await supabaseClient
-    .storage
-    .from('font-files')
-    .createSignedUrl(font.file_url, 60)
-
-  if (urlError) {
-    console.error('Error al generar URL:', urlError)
-    return new Response(JSON.stringify({ error: 'Error al generar el enlace de descarga' }), { status: 500, headers: corsHeaders })
-  }
-
-  // 4. Devolver la URL
-  return new Response(
-    JSON.stringify({ downloadUrl: signedUrlData.signedUrl, filename: font.file_url }),
-    { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+  const supabaseAdmin = createClient(
+    supabaseUrl,
+    secretKey,
+    {
+      auth: {
+        autoRefreshToken: false,
+        persistSession: false,
+      },
+    },
   )
+
+  try {
+    // Consultar exclusivamente fuentes publicadas.
+    const { data: font, error: fontError } = await supabaseAdmin
+      .from('fonts')
+      .select('id, name, price, file_url')
+      .eq('id', fontId)
+      .eq('status', 'published')
+      .maybeSingle()
+
+    if (fontError) {
+      console.error('Error consultando la fuente:', fontError)
+
+      return jsonResponse(
+        { error: 'No se pudo consultar la fuente' },
+        500,
+      )
+    }
+
+    if (!font) {
+      return jsonResponse(
+        { error: 'Fuente no encontrada' },
+        404,
+      )
+    }
+
+    const price = Number(font.price)
+
+    if (!Number.isFinite(price) || price < 0) {
+      return jsonResponse(
+        { error: 'El precio de la fuente no es válido' },
+        500,
+      )
+    }
+
+    // Por ahora solamente autorizamos fuentes gratuitas.
+    // Las compras confirmadas se integrarán después.
+    if (price > 0) {
+      return jsonResponse(
+        {
+          error:
+            'Esta fuente requiere una compra. ' +
+            'El módulo de pagos estará disponible próximamente.',
+        },
+        403,
+      )
+    }
+
+    if (
+      typeof font.file_url !== 'string' ||
+      !font.file_url.trim()
+    ) {
+      return jsonResponse(
+        { error: 'La fuente no tiene un archivo válido' },
+        500,
+      )
+    }
+
+    // Crear URL firmada con permisos exclusivos
+    // del backend, después de validar la descarga.
+    const { data, error: signedUrlError } = await supabaseAdmin
+      .storage
+      .from('font-files')
+      .createSignedUrl(font.file_url, 60, {
+        download: true,
+      })
+
+    if (signedUrlError || !data?.signedUrl) {
+      console.error(
+        'Error generando URL firmada:',
+        signedUrlError,
+      )
+
+      return jsonResponse(
+        { error: 'No se pudo generar el enlace de descarga' },
+        500,
+      )
+    }
+
+    const filename = font.file_url.split('/').at(-1)
+
+    return jsonResponse({
+      downloadUrl: data.signedUrl,
+      filename,
+    })
+  } catch (error) {
+    console.error('Error inesperado en downloads-api:', error)
+
+    return jsonResponse(
+      { error: 'Error interno del servicio de descargas' },
+      500,
+    )
+  }
 })

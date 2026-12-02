@@ -19,22 +19,34 @@ export function createFontFilename(metadata) {
 }
 
 /**
- * Genera y descarga una fuente OTF desde el navegador.
+ * Genera un archivo OTF utilizable por el formulario
+ * de publicación sin descargarlo al dispositivo.
  */
-export function downloadProjectFont(project) {
+export function createProjectFontFile(project) {
     const font = projectToOpenType(project)
     const arrayBuffer = font.toArrayBuffer()
 
-    const blob = new Blob(
+    const filename = createFontFilename(project.metadata)
+
+    return new File(
         [arrayBuffer],
+        filename,
         { type: 'font/otf' },
     )
+}
 
-    const url = URL.createObjectURL(blob)
+/**
+ * Genera y descarga una fuente OTF desde el navegador.
+ */
+
+export function downloadProjectFont(project) {
+    const file = createProjectFontFile(project)
+
+    const url = URL.createObjectURL(file)
     const link = document.createElement('a')
 
     link.href = url
-    link.download = createFontFilename(project.metadata)
+    link.download = file.name
     link.style.display = 'none'
 
     document.body.appendChild(link)
@@ -43,13 +55,11 @@ export function downloadProjectFont(project) {
         link.click()
     } finally {
         link.remove()
-
-        // Liberar la URL temporal después de activar la descarga.
         setTimeout(() => URL.revokeObjectURL(url), 1000)
     }
 
     return {
-        filename: link.download,
-        size: blob.size,
+        filename: file.name,
+        size: file.size,
     }
 }
