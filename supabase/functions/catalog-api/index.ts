@@ -55,6 +55,7 @@ Deno.serve(async (req) => {
     .from('fonts')
     .select(`
       id, name, description, category_id, price, preview_url, tags,
+      author_id,
       categories (name),
       profiles (name),
       licenses (name)

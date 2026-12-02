@@ -79,7 +79,7 @@ Deno.serve(async (req) => {
     // Consultar exclusivamente fuentes publicadas.
     const { data: font, error: fontError } = await supabaseAdmin
       .from('fonts')
-      .select('id, name, price, file_url')
+      .select('id, name, price, file_url, author_id')
       .eq('id', fontId)
       .eq('status', 'published')
       .maybeSingle()
@@ -109,18 +109,72 @@ Deno.serve(async (req) => {
       )
     }
 
-    // Por ahora solamente autorizamos fuentes gratuitas.
-    // Las compras confirmadas se integrarán después.
+    // Las fuentes gratuitas se pueden descargar sin sesión.
+    // Para las de pago, comprobar identidad y autorización.
     if (price > 0) {
-      return jsonResponse(
-        {
-          error:
-            'Esta fuente requiere una compra. ' +
-            'El módulo de pagos estará disponible próximamente.',
-        },
-        403,
-      )
+      const authorization = req.headers.get('Authorization')
+      const tokenMatch = authorization?.match(/^Bearer\s+(\S+)$/i)
+      const token = tokenMatch?.[1]
+
+      if (!token) {
+        return jsonResponse(
+          { error: 'Debes iniciar sesión para descargar esta fuente.' },
+          401,
+        )
+      }
+
+      // Comprobar la identidad con Supabase Auth.
+      // No confiamos en un user_id enviado por el navegador.
+      const {
+        data: { user },
+        error: authError,
+      } = await supabaseAdmin.auth.getUser(token)
+
+      if (authError || !user) {
+        return jsonResponse(
+          { error: 'Tu sesión no es válida o ha expirado.' },
+          401,
+        )
+      }
+
+      // El autor puede descargar su propia fuente.
+      const isAuthor = font.author_id === user.id
+
+      if (!isAuthor) {
+        // Consultar únicamente las compras de este usuario
+        // para esta fuente, con estado completed.
+        const {
+          data: purchase,
+          error: purchaseError,
+        } = await supabaseAdmin
+          .from('purchases')
+          .select('id')
+          .eq('user_id', user.id)
+          .eq('font_id', fontId)
+          .eq('status', 'completed')
+          .maybeSingle()
+
+        if (purchaseError) {
+          console.error(
+            'Error verificando la compra:',
+            purchaseError,
+          )
+
+          return jsonResponse(
+            { error: 'No se pudo verificar tu compra.' },
+            500,
+          )
+        }
+
+        if (!purchase) {
+          return jsonResponse(
+            { error: 'No has comprado esta fuente.' },
+            403,
+          )
+        }
+      }
     }
+
 
     if (
       typeof font.file_url !== 'string' ||
