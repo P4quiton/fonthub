@@ -25,6 +25,22 @@ function getProjectSnapshot(project) {
     })
 }
 
+function hasPublishableGlyphs(project) {
+    return Object.values(project.glyphs).some((glyph) => {
+        if (glyph.unicode === 32) return false
+
+        return glyph.contours.some((contour) => {
+            const hasStart = contour[0]?.type === 'M'
+            const hasEnd = contour.at(-1)?.type === 'Z'
+
+            const hasDrawing = contour.some((command) =>
+                ['L', 'Q', 'C'].includes(command.type)
+            )
+
+            return hasStart && hasEnd && hasDrawing
+        })
+    })
+}
 
 function EditorPage({ onUnsavedChangesChange }) {
     const [searchParams] = useSearchParams()
@@ -52,6 +68,15 @@ function EditorPage({ onUnsavedChangesChange }) {
     const currentSnapshot = useMemo(() => getProjectSnapshot(project), [project])
 
     const hasUnsavedChanges = currentSnapshot !== (cloudSavedSnapshot ?? savedSnapshot)
+
+    const canPublish =
+        !cloudLoading &&
+        !cloudError &&
+        !savingCloud &&
+        cloudSavedSnapshot !== null &&
+        cloudSavedSnapshot === currentSnapshot &&
+        hasPublishableGlyphs(project)
+
 
     const shouldProtectNavigation = hasUnsavedChanges || savingCloud
 
@@ -875,12 +900,36 @@ function EditorPage({ onUnsavedChangesChange }) {
                     ↓ Exportar OTF
                 </button>
 
+                <button
+                    type="button"
+                    disabled={!canPublish}
+                    onClick={() => {
+                        navigate(
+                            `/publicar?project=${encodeURIComponent(project.id)}`
+                        )
+                    }}
+                    className={`
+                        ${pressableStyles}
+                        rounded-lg border-2 border-black
+                        bg-pink-300 px-4 py-2 text-sm font-black
+                        enabled:cursor-pointer
+                        enabled:hover:bg-pink-400
+                        disabled:cursor-not-allowed
+                        disabled:opacity-50
+                    `}
+                    title={
+                        canPublish
+                            ? 'Publicar esta fuente en FontHub'
+                            : 'Guarda en Supabase un proyecto con glifos diseñados y sin cambios pendientes.'
+                    }
+                >
+                    Publicar fuente
+                </button>
 
                 <span className="text-sm font-semibold text-slate-600">
                     Historial: {past.length} cambios anteriores
                 </span>
             </div>
-
 
             {exportMessage && (
                 <p
@@ -900,7 +949,6 @@ function EditorPage({ onUnsavedChangesChange }) {
                 </p>
             )}
 
-
             {projectMessage && (
                 <p
                     role="status"
@@ -918,7 +966,6 @@ function EditorPage({ onUnsavedChangesChange }) {
                     {projectError}
                 </p>
             )}
-
 
             <div
                 className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_280px]"
@@ -1074,7 +1121,6 @@ function EditorPage({ onUnsavedChangesChange }) {
                             )}
                         </div>
 
-
                         {/* Conversión del segmento de cierre */}
                         <div className="mt-3 flex flex-col gap-3">
                             {selectedGlyph.contours.map((contour, contourIndex) => {
@@ -1112,7 +1158,6 @@ function EditorPage({ onUnsavedChangesChange }) {
                                 )
                             })}
                         </div>
-
 
                         {selectedGlyph.contours.every((contour) => {
                             const first = contour[0]
