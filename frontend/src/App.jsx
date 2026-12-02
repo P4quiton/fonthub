@@ -11,6 +11,7 @@ import CatalogPage from './pages/CatalogPage'
 import FontDetailPage from './pages/FontDetailPage'
 import EditorPage from './pages/EditorPage'
 import PublishFontPage from './pages/PublishFontPage'
+import ProjectsPage from './pages/ProjectsPage'
 
 import {
   getCurrentUser,
@@ -169,12 +170,7 @@ function App() {
 
             <Route
               path="/proyectos"
-              element={
-                <PlaceholderPage
-                  title="Mis proyectos"
-                  description="Aquí administrarás las fuentes que estés diseñando."
-                />
-              }
+              element={<ProjectsPage />}
             />
 
             <Route
