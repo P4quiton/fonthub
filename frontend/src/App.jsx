@@ -12,6 +12,7 @@ import FontDetailPage from './pages/FontDetailPage'
 import EditorPage from './pages/EditorPage'
 import PublishFontPage from './pages/PublishFontPage'
 import ProjectsPage from './pages/ProjectsPage'
+import MyPurchasesPage from './pages/MyPurchasesPage'
 
 import {
   getCurrentUser,
@@ -123,7 +124,7 @@ function App() {
 
       <div className="flex-1">
         <Routes>
-          {/* Páginas públicas */}
+                    {/* Páginas públicas */}
           <Route path="/" element={<HomePage />} />
 
           <Route
@@ -178,14 +179,10 @@ function App() {
               element={<ProfilePage />}
             />
 
+            {/* NUEVA RUTA DE COMPRAS (Fíjate que cierra con /> ) */}
             <Route
               path="/compras"
-              element={
-                <PlaceholderPage
-                  title="Mis compras"
-                  description="Aquí encontrarás tus compras y licencias."
-                />
-              }
+              element={<MyPurchasesPage />}
             />
           </Route>
 

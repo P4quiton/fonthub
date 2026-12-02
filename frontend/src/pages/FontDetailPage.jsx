@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router'
 import { getCatalog } from '../services/catalogService'
 import { getDownloadUrl } from '../services/downloadsService'
+import { buyFont } from '../services/purchasesService'
+import { supabase } from '../services/supabaseClient'
 import Card from '../components/ui/Card'
 
 
@@ -11,24 +13,48 @@ function FontDetailPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [downloading, setDownloading] = useState(false)
+  const [hasPurchased, setHasPurchased] = useState(false)
 
   useEffect(() => {
-    async function loadFont() {
+    async function loadFontAndCheckPurchase() {
       try {
-        // Reutilizamos el servicio, pero ahora le pasamos el ID
+        // 1. Traemos los datos de la fuente
         const data = await getCatalog('', id)
+        
         if (data.length > 0) {
-          setFont(data[0])
+          const fontData = data[0]
+          setFont(fontData)
+
+          // 2. Si es de pago, verificamos si el usuario ya la compró
+          if (fontData.price > 0) {
+            const { data: { user } } = await supabase.auth.getUser()
+            
+            if (user) {
+              // Buscamos si existe una compra completada para este usuario y fuente
+              const { data: purchase } = await supabase
+                .from('purchases')
+                .select('id')
+                .eq('user_id', user.id)
+                .eq('font_id', fontData.id)
+                .eq('status', 'completed')
+                .maybeSingle()
+              
+              if (purchase) {
+                setHasPurchased(true) // Si existe, activamos la bandera
+              }
+            }
+          }
         } else {
           setError('Fuente no encontrada.')
         }
-      } catch {
+      } catch (err) {
         setError('Error al cargar la fuente.')
       } finally {
         setLoading(false)
       }
     }
-    loadFont()
+    
+    loadFontAndCheckPurchase()
   }, [id])
 
 
@@ -46,6 +72,19 @@ function FontDetailPage() {
     }
   }
 
+  // --- FUNCIÓN DE COMPRA ---
+  const handleBuy = async () => {
+    try {
+      setDownloading(true)
+      await buyFont(font.id)
+      setHasPurchased(true) // <-- Actualizamos el estado en lugar de recargar
+      alert('¡Compra exitosa! Ya puedes descargar la fuente.')
+    } catch (err) {
+      alert(err.message)
+    } finally {
+      setDownloading(false)
+    }
+  }
 
   if (loading) return <p className="text-center mt-10 font-bold">Cargando fuente...</p>
   if (error) return <p className="text-center mt-10 text-red-600 font-bold">{error}</p>
@@ -68,7 +107,9 @@ function FontDetailPage() {
             <p className="mb-6">{font.description}</p>
 
             <h2 className="text-2xl font-bold mb-2">Categoría</h2>
-            <p className="mb-6 inline-block bg-purple-200 border-2 border-black px-3 py-1 font-bold rounded">{font.category}</p>
+            <p className="mb-6 inline-block bg-purple-200 border-2 border-black px-3 py-1 font-bold rounded">
+              {font.categories?.name || 'Sin categoría'}
+            </p>
 
             <h2 className="text-2xl font-bold mb-2">Licencia</h2>
             <p className="mb-2"><strong>{font.licenses?.name}</strong></p>
@@ -84,11 +125,15 @@ function FontDetailPage() {
 
             {/* BOTÓN CON LA FUNCIÓN DE DESCARGA */}
             <button 
-              onClick={handleDownload}
+              onClick={(font.price > 0 && !hasPurchased) ? handleBuy : handleDownload}
               disabled={downloading}
               className="w-full bg-blue-500 text-white font-black py-3 rounded-lg border-4 border-black shadow-[4px_4px_0_#000] hover:translate-y-1 hover:shadow-none transition-all disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {downloading ? 'Generando enlace...' : (font.price > 0 ? 'Comprar fuente' : 'Descargar gratis')}
+              {downloading 
+                ? 'Procesando...' 
+                : (font.price > 0 
+                    ? (hasPurchased ? 'Descargar fuente' : 'Comprar fuente') 
+                    : 'Descargar gratis')}
             </button>
           </div>
         </div>

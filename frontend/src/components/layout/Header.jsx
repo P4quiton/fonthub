@@ -9,6 +9,7 @@ const navigation = [
   { label: 'Crear fuente', to: '/editor' },
   { label: 'Publicar fuente', to: '/publicar' },
   { label: 'Mis proyectos', to: '/proyectos' },
+  { label: 'Mis compras', to: '/compras' },
 ]
 
 function Header({ user, onLogout }) {
