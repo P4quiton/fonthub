@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useBlocker } from 'react-router'
+import { useBlocker, useNavigate, useSearchParams } from 'react-router'
 import { createFontProject } from '../features/editor/models/createFontProject'
 import GlyphCanvas from '../features/editor/components/GlyphCanvas'
 import { pressableStyles } from '../components/ui/pressableStyles'
@@ -7,6 +7,7 @@ import { lineToQuadratic, closeToQuadratic } from '../features/editor/utils/bezi
 import { moveContourNode } from '../features/editor/utils/moveContourNode'
 import { downloadProjectFont } from '../features/editor/utils/exportFont'
 import { downloadFontProject, parseFontProject } from '../features/editor/utils/projectStorage'
+import { getProject, saveProject } from '../services/projectsService'
 
 
 /**
@@ -26,6 +27,13 @@ function getProjectSnapshot(project) {
 
 
 function EditorPage({ onUnsavedChangesChange }) {
+    const [searchParams] = useSearchParams()
+    const cloudProjectId = searchParams.get('project')
+    const navigate = useNavigate()
+    const [cloudLoading, setCloudLoading] = useState(Boolean(cloudProjectId))
+    const [cloudError, setCloudError] = useState('')
+    const [savingCloud, setSavingCloud] = useState(false)
+    const [cloudSavedSnapshot, setCloudSavedSnapshot] = useState(null)
     const [project, setProject] = useState(() => createFontProject())
     const [past, setPast] = useState([])
     const [future, setFuture] = useState([])
@@ -36,30 +44,49 @@ function EditorPage({ onUnsavedChangesChange }) {
     const [projectError, setProjectError] = useState('')
     const fileInputRef = useRef(null)
     const navigationDialogRef = useRef(null)
+    const loadedCloudProjectRef = useRef(null)
+    const internalNavigationRef = useRef(false)
 
     const [savedSnapshot, setSavedSnapshot] = useState(() => getProjectSnapshot(project))
     const [backupRequested, setBackupRequested] = useState(false)
     const currentSnapshot = useMemo(() => getProjectSnapshot(project), [project])
 
-    const hasUnsavedChanges = currentSnapshot !== savedSnapshot
+    const hasUnsavedChanges = currentSnapshot !== (cloudSavedSnapshot ?? savedSnapshot)
+
+    const shouldProtectNavigation = hasUnsavedChanges || savingCloud
+
+    const cloudProjectReady =
+        !cloudProjectId ||
+        (
+            !cloudLoading &&
+            !cloudError &&
+            project.id === cloudProjectId
+        )
+
+    const editorLocked = !cloudProjectReady
 
 
     useEffect(() => {
         // Informar a App si el proyecto tiene
         // modificaciones pendientes.
-        onUnsavedChangesChange?.(hasUnsavedChanges)
+        onUnsavedChangesChange?.(shouldProtectNavigation)
 
         return () => {
             // Cuando el editor se desmonta, ya no hay
             // un proyecto abierto que proteger aquí.
             onUnsavedChangesChange?.(false)
         }
-    }, [hasUnsavedChanges, onUnsavedChangesChange])
+    }, [shouldProtectNavigation, onUnsavedChangesChange])
 
 
     const blocker = useBlocker(
         ({ currentLocation, nextLocation }) =>
-            hasUnsavedChanges &&
+            shouldProtectNavigation &&
+            !(
+                internalNavigationRef.current &&
+                nextLocation.pathname === '/editor' &&
+                nextLocation.search === ''
+            ) &&
             (
                 currentLocation.pathname !== nextLocation.pathname ||
                 currentLocation.search !== nextLocation.search
@@ -136,9 +163,82 @@ function EditorPage({ onUnsavedChangesChange }) {
 
     const [editorSession, setEditorSession] = useState(0)
 
+    function clearCloudProjectFromUrl() {
+        loadedCloudProjectRef.current = null
+
+        if (!cloudProjectId) return
+
+        internalNavigationRef.current = true
+        navigate('/editor', { replace: true })
+    }
 
     useEffect(() => {
-        if (!hasUnsavedChanges) return
+        internalNavigationRef.current = false
+    }, [cloudProjectId])
+
+    useEffect(() => {
+        if (!cloudProjectId) return
+
+        if (loadedCloudProjectRef.current === cloudProjectId) {
+            return
+        }
+
+        let active = true
+
+        async function loadCloudProject() {
+            try {
+                const restoredProject = await getProject(cloudProjectId)
+
+                if (!active) return
+
+                const firstUnicode = Object.keys(restoredProject.glyphs)
+                    .map(Number)
+                    .sort((a, b) => a - b)[0]
+
+                const restoredSnapshot = getProjectSnapshot(restoredProject)
+                setProject(restoredProject)
+                setSavedSnapshot(getProjectSnapshot(restoredProject))
+                setCloudSavedSnapshot(restoredSnapshot)
+
+                setSelectedUnicode(
+                    restoredProject.glyphs['65'] ? 65 : firstUnicode,
+                )
+
+                setPast([])
+                setFuture([])
+                setEditorSession((previous) => previous + 1)
+
+                setBackupRequested(false)
+                setProjectError('')
+                setProjectMessage(
+                    `Proyecto recuperado desde Supabase: ${restoredProject.metadata.familyName}`,
+                )
+
+                loadedCloudProjectRef.current = cloudProjectId
+            } catch (error) {
+                if (!active) return
+
+                setCloudError(
+                    error instanceof Error
+                        ? error.message
+                        : 'No se pudo recuperar el proyecto.',
+                )
+            } finally {
+                if (active) {
+                    setCloudLoading(false)
+                }
+            }
+        }
+
+        loadCloudProject()
+
+        return () => {
+            active = false
+        }
+    }, [cloudProjectId])
+
+    useEffect(() => {
+        if (!shouldProtectNavigation) return
 
         function handleBeforeUnload(event) {
             event.preventDefault()
@@ -156,7 +256,7 @@ function EditorPage({ onUnsavedChangesChange }) {
                 handleBeforeUnload,
             )
         }
-    }, [hasUnsavedChanges])
+    }, [shouldProtectNavigation])
 
 
     function handleContourComplete(commands) {
@@ -332,6 +432,43 @@ function EditorPage({ onUnsavedChangesChange }) {
         }
     }
 
+    async function handleSaveCloudProject() {
+        if (savingCloud || editorLocked) return
+
+        setSavingCloud(true)
+        setProjectMessage('')
+        setProjectError('')
+        setCloudError('')
+
+        // Guardamos una referencia exacta al contenido enviado.
+        const snapshotToSave = currentSnapshot
+
+        try {
+            const result = await saveProject(project)
+
+            // Confirmar únicamente la versión que Supabase recibió.
+            setSavedSnapshot(snapshotToSave)
+            setCloudSavedSnapshot(snapshotToSave)
+            setBackupRequested(false)
+
+            setProjectMessage(
+                result.created
+                    ? 'Proyecto creado y guardado correctamente en Supabase.'
+                    : 'Cambios guardados correctamente en Supabase.',
+            )
+        } catch (error) {
+            console.error('Error al guardar en Supabase:', error)
+
+            setProjectError(
+                error instanceof Error
+                    ? error.message
+                    : 'No se pudo guardar el proyecto en la nube.',
+            )
+        } finally {
+            setSavingCloud(false)
+        }
+    }
+
 
     function handleSaveProject() {
         setProjectMessage('')
@@ -390,7 +527,6 @@ function EditorPage({ onUnsavedChangesChange }) {
             // La validación ocurre antes de modificar el editor.
             const restoredProject = parseFontProject(content)
 
-
             if (hasUnsavedChanges) {
                 const confirmed = window.confirm(
                     'Tienes cambios sin guardar en el proyecto actual.\n\n' +
@@ -407,8 +543,10 @@ function EditorPage({ onUnsavedChangesChange }) {
                 .map(Number)
                 .sort((a, b) => a - b)[0]
 
+            clearCloudProjectFromUrl()
             setProject(restoredProject)
             setSavedSnapshot(getProjectSnapshot(restoredProject))
+            setCloudSavedSnapshot(null)
             setEditorSession((previous) => previous + 1)
             setBackupRequested(false)
             setSelectedUnicode(
@@ -453,9 +591,11 @@ function EditorPage({ onUnsavedChangesChange }) {
         }
 
         const newProject = createFontProject()
+        clearCloudProjectFromUrl()
 
         setProject(newProject)
         setSavedSnapshot(getProjectSnapshot(newProject))
+        setCloudSavedSnapshot(null)
         setEditorSession((previous) => previous + 1)
         setBackupRequested(false)
         setSelectedUnicode(65)
@@ -493,7 +633,23 @@ function EditorPage({ onUnsavedChangesChange }) {
 
     return (
         <main className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6">
+            {cloudLoading && (
+                <p
+                    role="status"
+                    className="mb-5 rounded-lg border-2 border-black bg-blue-100 p-4 font-bold"
+                >
+                    Recuperando proyecto desde Supabase...
+                </p>
+            )}
 
+            {cloudError && (
+                <p
+                    role="alert"
+                    className="mb-5 rounded-lg border-2 border-red-700 bg-red-100 p-4 font-bold text-red-800"
+                >
+                    Error al abrir proyecto: {cloudError}
+                </p>
+            )}
             {blocker.state === 'blocked' && (
                 <div
                     className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
@@ -526,9 +682,9 @@ function EditorPage({ onUnsavedChangesChange }) {
                             id="unsaved-navigation-description"
                             className="mb-6 font-medium text-gray-700"
                         >
-                            Has realizado modificaciones en tu fuente que todavía
-                            no están respaldadas en un archivo JSON.
-                            Si sales del editor, perderás esos cambios.
+                            Hay cambios pendientes o una operación de guardado en curso.
+                            Si abandonas el editor, podrías perder modificaciones
+                            que todavía no se han guardado correctamente.
                         </p>
 
                         <div className="flex flex-wrap justify-end gap-3">
@@ -579,15 +735,27 @@ function EditorPage({ onUnsavedChangesChange }) {
                 </div>
 
                 <span className="rounded-lg border-2 border-black bg-white px-4 py-2 text-sm font-bold">
-                    {hasUnsavedChanges
-                        ? 'Proyecto local · Cambios pendientes'
-                        : backupRequested
-                            ? 'Descarga JSON solicitada · Verifica el archivo'
-                            : 'Proyecto local · Sin cambios pendientes'}
+                    {editorLocked
+                        ? cloudError
+                            ? 'No se pudo abrir el proyecto'
+                            : 'Recuperando proyecto de Supabase...'
+                        : savingCloud
+                            ? 'Guardando proyecto en Supabase...'
+                            : hasUnsavedChanges
+                                ? 'Cambios pendientes'
+                                : cloudSavedSnapshot === currentSnapshot
+                                    ? 'Guardado en Supabase · Sin cambios'
+                                    : backupRequested
+                                        ? 'Descarga JSON solicitada · Verifica el archivo'
+                                        : 'Proyecto local · Sin cambios pendientes'}
                 </span>
             </div>
 
-            <div className="mb-5 flex flex-wrap items-center gap-3">
+            <div
+                className="mb-5 flex flex-wrap items-center gap-3"
+                inert={editorLocked || savingCloud}
+                aria-busy={editorLocked || savingCloud}
+            >
 
                 <button
                     type="button"
@@ -650,6 +818,25 @@ function EditorPage({ onUnsavedChangesChange }) {
                     `}
                 >
                     Guardar proyecto
+                </button>
+
+                <button
+                    type="button"
+                    onClick={handleSaveCloudProject}
+                    disabled={savingCloud || editorLocked}
+                    className={`
+                        ${pressableStyles}
+                        rounded-lg border-2 border-black
+                        bg-cyan-200 px-4 py-2 text-sm font-black
+                        enabled:cursor-pointer
+                        enabled:hover:bg-cyan-300
+                        disabled:cursor-not-allowed
+                        disabled:opacity-50
+                    `}
+                >
+                    {savingCloud
+                        ? 'Guardando en Supabase...'
+                        : 'Guardar en la nube'}
                 </button>
 
                 <button
@@ -733,7 +920,11 @@ function EditorPage({ onUnsavedChangesChange }) {
             )}
 
 
-            <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_280px]">
+            <div
+                className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_280px]"
+                inert={editorLocked || savingCloud}
+                aria-busy={editorLocked || savingCloud}
+            >
                 {/* Área principal */}
                 <section className="min-w-0">
                     <div className="rounded-xl border-4 border-black bg-white shadow-[6px_6px_0_#000]">
