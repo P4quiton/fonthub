@@ -2,6 +2,7 @@
 import { useState } from 'react'
 import { Link, NavLink } from 'react-router'
 import { pressableStyles } from '../ui/pressableStyles'
+import NotificationBell from './NotificationBell'
 
 const navigation = [
   { label: 'Inicio', to: '/' },
@@ -12,8 +13,14 @@ const navigation = [
   { label: 'Mis compras', to: '/compras' },
 ]
 
-function Header({ user, onLogout }) {
-  const [menuOpen, setMenuOpen] = useState(false)
+function Header({ user, userRole, onLogout }) { // <-- Agregamos userRole aquí
+    const [menuOpen, setMenuOpen] = useState(false)
+
+  // Clonamos el arreglo de navegación y agregamos Moderación si es admin
+  const navItems = [...navigation]
+  if (userRole === 'admin' || userRole === 'moderator') {
+    navItems.push({ label: 'Moderación', to: '/moderacion' })
+  }
 
   const linkClass = ({ isActive }) =>
     `rounded-lg px-3 py-2 text-sm font-bold transition-colors ${isActive
@@ -46,7 +53,7 @@ function Header({ user, onLogout }) {
           aria-label="Navegación principal"
           className="hidden items-center gap-2 md:flex"
         >
-          {navigation.map((item) => (
+          {navItems.map((item) => ( 
             <NavLink
               key={item.to}
               to={item.to}
@@ -61,6 +68,7 @@ function Header({ user, onLogout }) {
         <div className="hidden items-center gap-3 md:flex">
           {user ? (
             <>
+              <NotificationBell />
               <Link
                 to="/perfil"
                 className="rounded-lg px-3 py-2 text-sm font-bold hover:bg-yellow-100"
@@ -106,7 +114,7 @@ function Header({ user, onLogout }) {
           aria-label="Navegación móvil"
           className="space-y-3 border-t-2 border-black px-5 py-4 md:hidden"
         >
-          {navigation.map((item) => (
+          {navItems.map((item) => ( // <-- CAMBIA navigation POR navItems AQUÍ
             <NavLink
               key={item.to}
               to={item.to}
@@ -121,6 +129,7 @@ function Header({ user, onLogout }) {
 
           {user ? (
             <>
+              <NotificationBell />
               <NavLink
                 to="/perfil"
                 className="block rounded-lg px-3 py-2 text-sm font-bold hover:bg-yellow-100"

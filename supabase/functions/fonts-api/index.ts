@@ -197,6 +197,13 @@ export default {
         )
       }
 
+      // NUEVO: Notificar al autor que se publicó
+      await ctx.supabase.from('notifications').insert({
+        user_id: userId,
+        title: 'Publicación exitosa',
+        message: `Tu fuente "${body.name}" ha sido publicada correctamente.`,
+        type: 'success'
+      })
 
       return Response.json(
         { message: 'Fuente publicada', font: data },

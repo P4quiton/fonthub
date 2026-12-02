@@ -96,6 +96,14 @@ Deno.serve(async (req) => {
         return new Response(JSON.stringify({ error: 'Error interno al registrar la compra' }), { status: 500, headers: corsHeaders })
   }
 
+  // NUEVO: Notificar al autor de la fuente
+  await supabaseAdmin.from('notifications').insert({
+    user_id: font.author_id, // El que subió la fuente
+    title: '¡Nueva venta!',
+    message: `Alguien ha comprado tu fuente "${font.name}" por $${font.price}.`,
+    type: 'sale'
+  })
+
   return new Response(
     JSON.stringify({ message: 'Compra exitosa', purchase }), 
     { status: 201, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }

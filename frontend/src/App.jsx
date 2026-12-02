@@ -13,6 +13,8 @@ import EditorPage from './pages/EditorPage'
 import PublishFontPage from './pages/PublishFontPage'
 import ProjectsPage from './pages/ProjectsPage'
 import MyPurchasesPage from './pages/MyPurchasesPage'
+import ModerationPage from './pages/ModerationPage'
+
 
 import {
   getCurrentUser,
@@ -21,10 +23,21 @@ import {
 } from './features/auth/authService'
 import { supabase } from './services/supabaseClient'
 
+
+function AdminRoute({ userRole, loading, children }) {
+  if (loading) return <p className="text-center mt-10 font-bold">Comprobando permisos...</p>
+  if (userRole !== 'admin' && userRole !== 'moderator') {
+    return <PlaceholderPage title="Acceso Denegado" description="No tienes permisos para ver esta página." />
+  }
+  return children
+}
+
+
 function App() {
   const [user, setUser] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [userRole, setUserRole] = useState(null)
   const editorUnsavedChangesRef = useRef(false)
 
 
@@ -33,6 +46,7 @@ function App() {
   }, [])
 
 
+    // 1. Maneja el inicio/cierre de sesión
   useEffect(() => {
     let active = true
 
@@ -70,6 +84,19 @@ function App() {
       subscription.unsubscribe()
     }
   }, [])
+
+  // 2. Busca el rol cuando el usuario cambia
+  useEffect(() => {
+    if (user) {
+      // Consultamos el rol a la tabla profiles
+      supabase.from('profiles').select('role').eq('id', user.id).single()
+        .then(({ data }) => {
+          if (data) setUserRole(data.role)
+        })
+    } else {
+      setUserRole(null) // Si no hay usuario, no hay rol
+    }
+  }, [user]) // <-- Ojo aquí: depende de 'user'
 
   async function handleGoogleLogin(destination = '/') {
     try {
@@ -111,7 +138,7 @@ function App() {
 
   return (
     <div className="flex min-h-screen flex-col">
-      <Header user={user} onLogout={handleLogout} />
+      <Header user={user} userRole={userRole} onLogout={handleLogout} />
 
       {error && (
         <p
@@ -179,12 +206,22 @@ function App() {
               element={<ProfilePage />}
             />
 
-            {/* NUEVA RUTA DE COMPRAS (Fíjate que cierra con /> ) */}
+            {/* NUEVA RUTA DE COMPRAS ) */}
             <Route
               path="/compras"
               element={<MyPurchasesPage />}
             />
           </Route>
+
+          {/* NUEVA RUTA DE MODERACION*/}
+          <Route 
+            path="/moderacion" 
+            element={
+              <AdminRoute userRole={userRole} loading={loading}>
+                <ModerationPage />
+              </AdminRoute>
+            } 
+          />
 
           {/* Ruta inexistente */}
           <Route
@@ -196,6 +233,8 @@ function App() {
               />
             }
           />
+
+          
         </Routes>
       </div>
 

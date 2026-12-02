@@ -30,8 +30,9 @@ function ProjectsPage() {
     const [error, setError] = useState('')
     const [message, setMessage] = useState('')
     const [deletingId, setDeletingId] = useState(null)
+    
 
-    useEffect(() => {
+        useEffect(() => {
         let active = true
 
         async function loadProjects() {

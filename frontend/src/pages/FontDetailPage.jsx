@@ -14,23 +14,22 @@ function FontDetailPage() {
   const [error, setError] = useState('')
   const [downloading, setDownloading] = useState(false)
   const [hasPurchased, setHasPurchased] = useState(false)
+  const [isReporting, setIsReporting] = useState(false)
+  const [reportReason, setReportReason] = useState('')
+  const [reportMsg, setReportMsg] = useState('')
+  const [reportError, setReportError] = useState('')
 
-  useEffect(() => {
+    useEffect(() => {
     async function loadFontAndCheckPurchase() {
       try {
-        // 1. Traemos los datos de la fuente
         const data = await getCatalog('', id)
-        
         if (data.length > 0) {
           const fontData = data[0]
           setFont(fontData)
 
-          // 2. Si es de pago, verificamos si el usuario ya la compró
           if (fontData.price > 0) {
             const { data: { user } } = await supabase.auth.getUser()
-            
             if (user) {
-              // Buscamos si existe una compra completada para este usuario y fuente
               const { data: purchase } = await supabase
                 .from('purchases')
                 .select('id')
@@ -39,15 +38,14 @@ function FontDetailPage() {
                 .eq('status', 'completed')
                 .maybeSingle()
               
-              if (purchase) {
-                setHasPurchased(true) // Si existe, activamos la bandera
-              }
+              if (purchase) setHasPurchased(true)
             }
           }
         } else {
           setError('Fuente no encontrada.')
         }
       } catch (err) {
+        console.error("Error detallado:", err) // <-- Agrega esto para ver el error real en consola
         setError('Error al cargar la fuente.')
       } finally {
         setLoading(false)
@@ -86,6 +84,37 @@ function FontDetailPage() {
     }
   }
 
+
+  // --- FUNCION DE REPORTE ---
+    const handleReportSubmit = async (e) => {
+    e.preventDefault()
+    if (!reportReason.trim()) {
+      setReportError('Por favor, escribe un motivo.')
+      return
+    }
+
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session) throw new Error('Debes iniciar sesión para reportar.')
+
+      const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/reports-api`, {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${session.access_token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ font_id: font.id, reason: reportReason })
+      })
+      
+      if (!res.ok) throw new Error('Error al enviar el reporte.')
+      
+      // Éxito
+      setReportMsg('¡Reporte enviado a los moderadores!')
+      setIsReporting(false)
+      setReportReason('')
+      setReportError('')
+    } catch (err) {
+      setReportError(err.message)
+    }
+  }
+
   if (loading) return <p className="text-center mt-10 font-bold">Cargando fuente...</p>
   if (error) return <p className="text-center mt-10 text-red-600 font-bold">{error}</p>
   if (!font) return null
@@ -101,8 +130,8 @@ function FontDetailPage() {
         <p className="text-lg font-bold text-gray-600 mb-6">Diseñada por: {font.profiles?.name}</p>
 
         <div className="grid md:grid-cols-2 gap-8">
-          {/* Columna Izquierda: Info */}
-          <div>
+                    {/* Columna Izquierda: Info */}
+          <div className="flex flex-col">
             <h2 className="text-2xl font-bold mb-2">Descripción</h2>
             <p className="mb-6">{font.description}</p>
 
@@ -113,7 +142,50 @@ function FontDetailPage() {
 
             <h2 className="text-2xl font-bold mb-2">Licencia</h2>
             <p className="mb-2"><strong>{font.licenses?.name}</strong></p>
-            <p className="text-sm">{font.licenses?.description}</p>
+            <p className="text-sm mb-6">{font.licenses?.description}</p>
+
+                        {/* SECCIÓN DE REPORTES */}
+            <div className="mt-auto pt-6 border-t-2 border-gray-200">
+              {reportMsg && <p className="text-green-600 font-bold text-sm mb-2">{reportMsg}</p>}
+              
+              {!isReporting ? (
+                <button 
+                  onClick={() => setIsReporting(true)} 
+                  className="text-red-500 font-bold underline text-sm hover:text-red-700 transition-colors"
+                >
+                  Reportar esta fuente
+                </button>
+              ) : (
+                <form onSubmit={handleReportSubmit} className="bg-white p-4 border-4 border-black rounded-xl shadow-[4px_4px_0_#000]">
+                  <label className="block text-sm font-black mb-2">Motivo del reporte</label>
+                  <textarea 
+                    value={reportReason}
+                    onChange={(e) => setReportReason(e.target.value)}
+                    className="w-full border-2 border-black p-2 rounded-lg mb-3 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-red-500"
+                    rows="3"
+                    placeholder="Ej. Spam, infracción de copyright, contenido inapropiado..."
+                  />
+                  
+                  {reportError && <p className="text-red-600 text-xs font-bold mb-2">{reportError}</p>}
+                  
+                  <div className="flex gap-2">
+                    <button 
+                      type="submit" 
+                      className="bg-red-500 text-white font-black px-4 py-2 text-sm rounded-lg border-2 border-black hover:-translate-y-0.5 transition-transform"
+                    >
+                      Enviar
+                    </button>
+                    <button 
+                      type="button" 
+                      onClick={() => { setIsReporting(false); setReportError(''); setReportReason(''); }} 
+                      className="bg-gray-200 text-black font-black px-4 py-2 text-sm rounded-lg border-2 border-black hover:bg-gray-300 transition-colors"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
           </div>
 
           {/* Columna Derecha: Compra/Descarga */}
