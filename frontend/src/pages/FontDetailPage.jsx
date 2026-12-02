@@ -14,46 +14,67 @@ function FontDetailPage() {
   const [error, setError] = useState('')
   const [downloading, setDownloading] = useState(false)
   const [hasPurchased, setHasPurchased] = useState(false)
+  const [isOwner, setIsOwner] = useState(false)
 
   useEffect(() => {
     async function loadFontAndCheckPurchase() {
       try {
         // 1. Traemos los datos de la fuente
         const data = await getCatalog('', id)
-        
+
         if (data.length > 0) {
           const fontData = data[0]
           setFont(fontData)
 
           // 2. Si es de pago, verificamos si el usuario ya la compró
-          if (fontData.price > 0) {
-            const { data: { user } } = await supabase.auth.getUser()
-            
-            if (user) {
-              // Buscamos si existe una compra completada para este usuario y fuente
-              const { data: purchase } = await supabase
+
+          // Reiniciar permisos al cambiar de fuente.
+          setHasPurchased(false)
+          setIsOwner(false)
+
+          const {
+            data: { user },
+            error: userError,
+          } = await supabase.auth.getUser()
+
+          if (!userError && user) {
+            const owner = fontData.author_id === user.id
+            setIsOwner(owner)
+
+            // Solo consultar compras cuando la fuente es
+            // de pago y pertenece a otro usuario.
+            if (Number(fontData.price) > 0 && !owner) {
+              const {
+                data: purchase,
+                error: purchaseError,
+              } = await supabase
                 .from('purchases')
                 .select('id')
                 .eq('user_id', user.id)
                 .eq('font_id', fontData.id)
                 .eq('status', 'completed')
                 .maybeSingle()
-              
-              if (purchase) {
-                setHasPurchased(true) // Si existe, activamos la bandera
+
+              if (purchaseError) {
+                throw new Error(
+                  'No se pudo comprobar la compra.'
+                )
               }
+
+              setHasPurchased(Boolean(purchase))
             }
           }
+
         } else {
           setError('Fuente no encontrada.')
         }
-      } catch (err) {
+      } catch {
         setError('Error al cargar la fuente.')
       } finally {
         setLoading(false)
       }
     }
-    
+
     loadFontAndCheckPurchase()
   }, [id])
 
@@ -124,16 +145,25 @@ function FontDetailPage() {
             </div>
 
             {/* BOTÓN CON LA FUNCIÓN DE DESCARGA */}
-            <button 
-              onClick={(font.price > 0 && !hasPurchased) ? handleBuy : handleDownload}
+            <button
+              onClick={
+                Number(font.price) > 0 && !hasPurchased && !isOwner
+                  ? handleBuy
+                  : handleDownload
+              }
               disabled={downloading}
               className="w-full bg-blue-500 text-white font-black py-3 rounded-lg border-4 border-black shadow-[4px_4px_0_#000] hover:translate-y-1 hover:shadow-none transition-all disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {downloading 
-                ? 'Procesando...' 
-                : (font.price > 0 
-                    ? (hasPurchased ? 'Descargar fuente' : 'Comprar fuente') 
-                    : 'Descargar gratis')}
+
+              {downloading
+                ? 'Procesando...'
+                : isOwner
+                  ? 'Descargar mi fuente'
+                  : Number(font.price) > 0
+                    ? hasPurchased
+                      ? 'Descargar fuente'
+                      : 'Comprar fuente'
+                    : 'Descargar gratis'}
             </button>
           </div>
         </div>

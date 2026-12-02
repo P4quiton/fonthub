@@ -1,5 +1,8 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -8,7 +11,7 @@ const corsHeaders = {
 Deno.serve(async (req) => {
   // Manejo de CORS
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
-  
+
   if (req.method !== 'POST') {
     return new Response(JSON.stringify({ error: 'Método no permitido' }), { status: 405, headers: corsHeaders })
   }
@@ -21,9 +24,9 @@ Deno.serve(async (req) => {
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? ''
   // Usamos la llave pública solo para validar el token del usuario
-  const supabaseAnonKey = JSON.parse(Deno.env.get('SUPABASE_PUBLISHABLE_KEYS') || '{}').default 
+  const supabaseAnonKey = JSON.parse(Deno.env.get('SUPABASE_PUBLISHABLE_KEYS') || '{}').default
     || Deno.env.get('SUPABASE_ANON_KEY') || ''
-  
+
   // ¡Llave de administrador! Solo se usa dentro de la Edge Function, nunca se expone al frontend
   const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
 
@@ -37,10 +40,34 @@ Deno.serve(async (req) => {
   }
 
   // 2. Leer el font_id del body
-  const { font_id } = await req.json()
-  if (!font_id) {
-    return new Response(JSON.stringify({ error: 'Falta el ID de la fuente' }), { status: 400, headers: corsHeaders })
+
+  let font_id: string
+
+  try {
+    const body: unknown = await req.json()
+
+    if (
+      !body ||
+      typeof body !== 'object' ||
+      Array.isArray(body) ||
+      !('font_id' in body) ||
+      typeof body.font_id !== 'string' ||
+      !UUID_PATTERN.test(body.font_id)
+    ) {
+      return Response.json(
+        { error: 'El ID de la fuente no es válido.' },
+        { status: 400, headers: corsHeaders }
+      )
+    }
+
+    font_id = body.font_id
+  } catch {
+    return Response.json(
+      { error: 'La solicitud debe contener JSON válido.' },
+      { status: 400, headers: corsHeaders }
+    )
   }
+
 
   // Cliente administrador (bypass RLS)
   const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey)
@@ -65,16 +92,48 @@ Deno.serve(async (req) => {
   }
 
   // 4. Verificar si el usuario ya la compró
-  const { data: existingPurchase } = await supabaseAdmin
+
+  const {
+    data: existingPurchase,
+    error: existingPurchaseError,
+  } = await supabaseAdmin
     .from('purchases')
-    .select('id')
+    .select('id, status')
     .eq('user_id', user.id)
     .eq('font_id', font_id)
-    .eq('status', 'completed')
     .maybeSingle()
 
+  if (existingPurchaseError) {
+    console.error(
+      'Error consultando compras:',
+      existingPurchaseError
+    )
+
+    return Response.json(
+      { error: 'No se pudo verificar si ya compraste esta fuente.' },
+      { status: 500, headers: corsHeaders }
+    )
+  }
+
   if (existingPurchase) {
-    return new Response(JSON.stringify({ message: 'Ya tienes esta fuente', alreadyPurchased: true }), { status: 200, headers: corsHeaders })
+    if (existingPurchase.status === 'completed') {
+      return Response.json(
+        {
+          message: 'Ya tienes esta fuente.',
+          alreadyPurchased: true,
+        },
+        { status: 200, headers: corsHeaders }
+      )
+    }
+
+    return Response.json(
+      {
+        error:
+          'Ya existe un intento de compra pendiente o fallido. ' +
+          'No se puede iniciar otra compra por ahora.',
+      },
+      { status: 409, headers: corsHeaders }
+    )
   }
 
   // 5. Simular el pago y registrar la compra
@@ -91,13 +150,59 @@ Deno.serve(async (req) => {
     .select()
     .single()
 
-    if (purchaseError) {
+
+  if (purchaseError) {
+    // PostgreSQL: violación de restricción UNIQUE.
+    if (purchaseError.code === '23505') {
+      const { data: savedPurchase, error: lookupError } =
+        await supabaseAdmin
+          .from('purchases')
+          .select('id, status')
+          .eq('user_id', user.id)
+          .eq('font_id', font_id)
+          .maybeSingle()
+
+      if (lookupError) {
+        console.error(
+          'Error comprobando compra duplicada:',
+          lookupError
+        )
+
+        return Response.json(
+          { error: 'No se pudo verificar la compra.' },
+          { status: 500, headers: corsHeaders }
+        )
+      }
+
+      if (savedPurchase?.status === 'completed') {
+        return Response.json(
+          {
+            message: 'Ya tienes esta fuente.',
+            alreadyPurchased: true,
+          },
+          { status: 200, headers: corsHeaders }
+        )
+      }
+
+      return Response.json(
+        {
+          error: 'Ya existe un intento de compra para esta fuente.',
+        },
+        { status: 409, headers: corsHeaders }
+      )
+    }
+
     console.error('Error al registrar compra:', purchaseError)
-        return new Response(JSON.stringify({ error: 'Error interno al registrar la compra' }), { status: 500, headers: corsHeaders })
+
+    return Response.json(
+      { error: 'No se pudo registrar la compra.' },
+      { status: 500, headers: corsHeaders }
+    )
   }
 
+
   return new Response(
-    JSON.stringify({ message: 'Compra exitosa', purchase }), 
+    JSON.stringify({ message: 'Compra exitosa', purchase }),
     { status: 201, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
   )
 })
