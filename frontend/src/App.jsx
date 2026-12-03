@@ -13,6 +13,8 @@ import EditorPage from './pages/EditorPage'
 import PublishFontPage from './pages/PublishFontPage'
 import ProjectsPage from './pages/ProjectsPage'
 import MyPurchasesPage from './pages/MyPurchasesPage'
+import ModerationPage from './pages/ModerationPage'
+
 
 import {
   getCurrentUser,
@@ -21,10 +23,24 @@ import {
 } from './features/auth/authService'
 import { supabase } from './services/supabaseClient'
 
+
+function AdminRoute({ userRole, loading, children }) {
+  if (loading) return <p className="text-center mt-10 font-bold">Comprobando permisos...</p>
+  if (userRole !== 'admin' && userRole !== 'moderator') {
+    return <PlaceholderPage title="Acceso Denegado" description="No tienes permisos para ver esta página." />
+  }
+  return children
+}
+
+
 function App() {
   const [user, setUser] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [roleInfo, setRoleInfo] = useState({
+    userId: null,
+    role: null,
+  })
   const editorUnsavedChangesRef = useRef(false)
 
 
@@ -33,6 +49,7 @@ function App() {
   }, [])
 
 
+  // 1. Maneja el inicio/cierre de sesión
   useEffect(() => {
     let active = true
 
@@ -70,6 +87,61 @@ function App() {
       subscription.unsubscribe()
     }
   }, [])
+
+
+  // 2. Consultar el rol del usuario autenticado.
+  const userId = user?.id ?? null
+
+  useEffect(() => {
+    let active = true
+
+    async function loadUserRole() {
+      if (!userId) {
+        return
+      }
+
+      const { data, error: roleError } = await supabase
+        .from('profiles')
+        .select('role')
+        .eq('id', userId)
+        .maybeSingle()
+
+      if (!active) return
+
+      if (roleError) {
+        console.error('Error al consultar el rol:', roleError)
+
+        setRoleInfo({
+          userId,
+          role: null,
+        })
+
+        return
+      }
+
+      setRoleInfo({
+        userId,
+        role: data?.role ?? null,
+      })
+    }
+
+    loadUserRole()
+
+    return () => {
+      active = false
+    }
+  }, [userId])
+
+  // Un rol solo es válido para el usuario consultado.
+  const roleLoading = Boolean(
+    userId && roleInfo.userId !== userId,
+  )
+
+  const userRole =
+    userId && roleInfo.userId === userId
+      ? roleInfo.role
+      : null
+
 
   async function handleGoogleLogin(destination = '/') {
     try {
@@ -111,7 +183,7 @@ function App() {
 
   return (
     <div className="flex min-h-screen flex-col">
-      <Header user={user} onLogout={handleLogout} />
+      <Header user={user} userRole={userRole} onLogout={handleLogout} />
 
       {error && (
         <p
@@ -124,7 +196,7 @@ function App() {
 
       <div className="flex-1">
         <Routes>
-                    {/* Páginas públicas */}
+          {/* Páginas públicas */}
           <Route path="/" element={<HomePage />} />
 
           <Route
@@ -179,12 +251,25 @@ function App() {
               element={<ProfilePage />}
             />
 
-            {/* NUEVA RUTA DE COMPRAS (Fíjate que cierra con /> ) */}
+            {/* NUEVA RUTA DE COMPRAS ) */}
             <Route
               path="/compras"
               element={<MyPurchasesPage />}
             />
           </Route>
+
+          {/* NUEVA RUTA DE MODERACION*/}
+          <Route
+            path="/moderacion"
+            element={
+              <AdminRoute
+                userRole={userRole}
+                loading={loading || roleLoading}
+              >
+                <ModerationPage />
+              </AdminRoute>
+            }
+          />
 
           {/* Ruta inexistente */}
           <Route
@@ -196,6 +281,8 @@ function App() {
               />
             }
           />
+
+
         </Routes>
       </div>
 

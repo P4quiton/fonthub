@@ -1,6 +1,5 @@
-
 import { withSupabase } from 'npm:@supabase/server@1'
-
+import { createClient } from 'npm:@supabase/supabase-js@2'
 const MAX_NAME_LENGTH = 150
 const MAX_DESCRIPTION_LENGTH = 2000
 const MAX_PRICE = 100000
@@ -152,8 +151,35 @@ export default {
         )
       }
 
+
+      // Cliente administrativo exclusivo del backend.
+      // Nunca enviar esta clave al navegador.
+      const supabaseUrl = Deno.env.get('SUPABASE_URL')
+      const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
+
+      if (!supabaseUrl || !serviceRoleKey) {
+        console.error('Falta configuración privada de Supabase.')
+
+        return Response.json(
+          { error: 'Servicio de publicación no disponible.' },
+          { status: 503 },
+        )
+      }
+
+      const supabaseAdmin = createClient(
+        supabaseUrl,
+        serviceRoleKey,
+        {
+          auth: {
+            autoRefreshToken: false,
+            persistSession: false,
+          },
+        },
+      )
+
+
       // Registrar publicación con la identidad verificada.
-      const { data, error } = await ctx.supabase
+      const { data, error } = await supabaseAdmin
         .from('fonts')
         .insert({
           author_id: userId,
@@ -194,6 +220,26 @@ export default {
         return Response.json(
           { error: 'No se pudo registrar la publicación.' },
           { status: 500 },
+        )
+      }
+
+      // NUEVO: Notificar al autor que se publicó
+
+      // La publicación ya fue registrada correctamente.
+      // La notificación es una operación secundaria.
+      const { error: notificationError } = await supabaseAdmin
+        .from('notifications')
+        .insert({
+          user_id: userId,
+          title: 'Publicación exitosa',
+          message: `Tu fuente "${body.name}" ha sido publicada correctamente.`,
+          type: 'success',
+        })
+
+      if (notificationError) {
+        console.error(
+          'No se pudo crear la notificación de publicación:',
+          notificationError,
         )
       }
 
