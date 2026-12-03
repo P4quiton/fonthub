@@ -1,11 +1,30 @@
 import { useEffect, useState } from 'react'
+import Card from '../ui/Card'
+import { pressableStyles } from '../ui/pressableStyles'
 import {
   getNotifications,
   markAsRead,
 } from '../../services/notificationsService'
 import { supabase } from '../../services/supabaseClient'
 
-// Cada usuario tiene su propia instancia del buzón.
+function BellIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      className="h-6 w-6"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M15 18H5l1.5-1.7A2 2 0 0 0 7 15V10a5 5 0 1 1 10 0v5a2 2 0 0 0 .5 1.3L19 18h-4" />
+      <path d="M10 20a2 2 0 0 0 4 0" />
+    </svg>
+  )
+}
+
 function NotificationInbox({ userId }) {
   const [notifs, setNotifs] = useState([])
   const [isOpen, setIsOpen] = useState(false)
@@ -92,67 +111,120 @@ function NotificationInbox({ userId }) {
         type="button"
         onClick={() => setIsOpen((previous) => !previous)}
         aria-label="Notificaciones"
-        className="relative p-2 font-bold hover:bg-yellow-100 rounded-lg transition-colors"
+        className={`
+          ${pressableStyles}
+          relative h-12 w-12 rounded-full
+          border-[3px] border-[var(--fh-black)]
+          bg-[var(--fh-yellow)]
+          text-[var(--fh-black)]
+        `}
       >
-        🔔
+        <span className="fh-halftone-burst absolute inset-0 rounded-full" />
+        <span className="relative z-10 flex items-center justify-center">
+          <BellIcon />
+        </span>
 
         {unreadCount > 0 && (
-          <span className="absolute top-0 right-0 bg-red-500 text-white text-xs rounded-full h-5 w-5 flex items-center justify-center border-2 border-black">
+          <span
+            className="
+              absolute -right-1 -top-1 z-20
+              flex h-6 min-w-6 items-center justify-center
+              rounded-full border-[3px] border-[var(--fh-black)]
+              bg-[var(--fh-red)] px-1
+              text-[10px] font-black text-white
+              shadow-[3px_3px_0_#000]
+            "
+          >
             {unreadCount}
           </span>
         )}
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-80 bg-white border-4 border-black rounded-xl shadow-[4px_4px_0_#000] z-50 max-h-96 overflow-y-auto">
-          <div className="p-3 border-b-4 border-black bg-yellow-300 font-black">
-            Notificaciones
+        <Card
+          className="
+            absolute right-0 z-50 mt-3 w-[min(22rem,calc(100vw-2rem))]
+            overflow-hidden p-0
+            bg-[var(--fh-white)]
+          "
+        >
+          <div className="fh-comic-strip relative border-b-[3px] border-[var(--fh-black)] bg-[var(--fh-yellow)] px-4 py-3">
+            <div className="relative z-10 flex items-center justify-between gap-3">
+              <h3 className="text-base font-black uppercase tracking-wide">
+                Notificaciones
+              </h3>
+
+              {unreadCount > 0 && (
+                <span className="rounded-full border-[2px] border-[var(--fh-black)] bg-white px-2 py-1 text-[10px] font-black">
+                  {unreadCount} nueva{unreadCount === 1 ? '' : 's'}
+                </span>
+              )}
+            </div>
           </div>
 
           {error && (
-            <p role="alert" className="p-3 text-sm text-red-700 font-bold">
+            <p
+              role="alert"
+              className="border-b-[2px] border-[var(--fh-black)] bg-red-100 px-4 py-3 text-sm font-bold text-red-700"
+            >
               {error}
             </p>
           )}
 
           {loading ? (
-            <p className="p-4 text-sm font-bold text-gray-500">
+            <p className="px-4 py-4 text-sm font-bold text-gray-600">
               Cargando notificaciones...
             </p>
           ) : notifs.length === 0 ? (
-            <p className="p-4 text-sm font-bold text-gray-500">
+            <p className="px-4 py-4 text-sm font-bold text-gray-600">
               No tienes notificaciones.
             </p>
           ) : (
-            notifs.map((notification) => (
-              <div
-                key={notification.id}
-                className={`p-3 border-b-2 border-gray-200 ${!notification.is_read
-                    ? 'bg-blue-50'
-                    : 'bg-white'
-                  }`}
-              >
-                <h4 className="font-bold text-sm">
-                  {notification.title}
-                </h4>
+            <div className="max-h-96 overflow-y-auto">
+              {notifs.map((notification) => (
+                <div
+                  key={notification.id}
+                  className={`
+                    border-b-[2px] border-black/10 px-4 py-4
+                    ${!notification.is_read ? 'bg-blue-50' : 'bg-white'}
+                  `}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <h4 className="text-sm font-black leading-tight">
+                      {notification.title}
+                    </h4>
 
-                <p className="text-xs mt-1 text-gray-700">
-                  {notification.message}
-                </p>
+                    {!notification.is_read && (
+                      <span className="rounded-full border-[2px] border-[var(--fh-black)] bg-[var(--fh-yellow)] px-2 py-1 text-[10px] font-black">
+                        NUEVA
+                      </span>
+                    )}
+                  </div>
 
-                {!notification.is_read && (
-                  <button
-                    type="button"
-                    onClick={() => handleRead(notification.id)}
-                    className="text-xs text-blue-600 font-bold underline mt-2"
-                  >
-                    Marcar como leída
-                  </button>
-                )}
-              </div>
-            ))
+                  <p className="mt-2 text-xs leading-5 text-gray-700">
+                    {notification.message}
+                  </p>
+
+                  {!notification.is_read && (
+                    <button
+                      type="button"
+                      onClick={() => handleRead(notification.id)}
+                      className={`
+                        ${pressableStyles}
+                        mt-3 rounded-[var(--fh-radius)]
+                        border-[3px] border-[var(--fh-black)]
+                        bg-[var(--fh-blue)] px-3 py-2
+                        text-xs font-black text-white
+                      `}
+                    >
+                      Marcar como leída
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
           )}
-        </div>
+        </Card>
       )}
     </div>
   )
@@ -189,10 +261,7 @@ export default function NotificationBell() {
           setUserId(session?.user?.id ?? null)
         }
       } catch (err) {
-        console.error(
-          'Error al recuperar la sesión:',
-          err,
-        )
+        console.error('Error al recuperar la sesión:', err)
       } finally {
         if (active) {
           setLoading(false)
