@@ -75,7 +75,7 @@ Deno.serve(async (req) => {
   // 3. Obtener el precio REAL de la base de datos (ignorando lo que envíe el navegador)
   const { data: font, error: fontError } = await supabaseAdmin
     .from('fonts')
-    .select('price, status, author_id')
+    .select('name, price, status, author_id')
     .eq('id', font_id)
     .single()
 
@@ -200,6 +200,19 @@ Deno.serve(async (req) => {
     )
   }
 
+  // Una notificación fallida no debe anular una compra completada.
+  const { error: notificationError } = await supabaseAdmin
+    .from('notifications')
+    .insert({
+      user_id: font.author_id,
+      title: '¡Nueva venta!',
+      message: `Alguien ha comprado tu fuente "${font.name}" por $${font.price}.`,
+      type: 'sale',
+    })
+
+  if (notificationError) {
+    console.error('No se pudo crear la notificación de venta:', notificationError)
+  }
 
   return new Response(
     JSON.stringify({ message: 'Compra exitosa', purchase }),
