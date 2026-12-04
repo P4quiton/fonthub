@@ -8,6 +8,11 @@ function CatalogPage() {
   const [fonts, setFonts] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
+
+  const refreshCatalog = () => {
+    setReloadKey((previous) => previous + 1)
+  }
 
   // Estados de los filtros
   const [searchTerm, setSearchTerm] = useState('') //términos de búsqueda
@@ -85,7 +90,55 @@ function CatalogPage() {
       ignore = true; // Le dice a la petición anterior que ya fue reemplazada
       clearTimeout(timeoutId)
     }
-  }, [searchTerm, category, tagSearch]) // Se ejecuta cuando searchTerm cambia
+  }, [searchTerm, category, tagSearch, reloadKey])
+
+
+  // EFFECT 4. Actualizaciones automáticas del catálogo
+  useEffect(() => {
+    let active = true
+
+    const channel = supabase
+      .channel(`catalog-fonts-${crypto.randomUUID()}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'fonts',
+        },
+        () => {
+          if (active) {
+            setReloadKey((previous) => previous + 1)
+          }
+        },
+      )
+      .subscribe((status) => {
+        if (status === 'CHANNEL_ERROR') {
+          console.warn('No se pudo mantener Realtime del catálogo.')
+        }
+      })
+
+    // Recuperar cambios cuando el usuario regresa al navegador.
+    function handleVisibilityChange() {
+      if (document.visibilityState === 'visible') {
+        setReloadKey((previous) => previous + 1)
+      }
+    }
+
+    document.addEventListener(
+      'visibilitychange',
+      handleVisibilityChange,
+    )
+
+    return () => {
+      active = false
+      document.removeEventListener(
+        'visibilitychange',
+        handleVisibilityChange,
+      )
+      supabase.removeChannel(channel)
+    }
+  }, [])
 
 
   // Bloque de la función para agregar etiquetas al hacer clic
@@ -108,11 +161,27 @@ function CatalogPage() {
   return (
     <main className="mx-auto w-full max-w-7xl px-5 py-12">
 
+      {/* Encabezado estilo cómic */}
+      <section className="fh-halftone-burst relative mb-8 overflow-hidden rounded-xl border-[3px] border-[var(--fh-black)] bg-[var(--fh-blue)] p-6 text-white shadow-[var(--fh-shadow)] sm:p-8">
+        <div className="relative z-10 max-w-2xl">
+          <span className="inline-block rounded-md border-2 border-black bg-[var(--fh-yellow)] px-3 py-1 text-xs font-black uppercase text-black">
+            Catálogo FontHub
+          </span>
+
+          <h1 className="mt-4 text-3xl font-black sm:text-4xl">
+            ¡Explora nuevas fuentes!
+          </h1>
+
+          <p className="mt-3 text-sm font-semibold sm:text-base">
+            Descubre tipografías creadas por la comunidad.
+            Encuentra estilos únicos para tus proyectos.
+          </p>
+        </div>
+      </section>
+
       {/* Encabezado y buscador */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4">
-        <h1 className="text-4xl font-black">Explorar Fuentes</h1>
-
-        <div className="flex flex-col md:flex-row gap-4 w-full md:w-auto">
+        <div className="flex w-full flex-col gap-4 lg:flex-row lg:flex-wrap xl:w-auto">
           {/* Selector de Categoría Dinámico */}
           <select
             className="border-4 border-black p-3 rounded-xl font-bold focus:outline-none focus:ring-4 focus:ring-yellow-300 w-full md:w-64"
@@ -174,6 +243,36 @@ function CatalogPage() {
             onChange={(e) => setSearchTerm(e.target.value)}
           />
         </div>
+
+
+        <div className="mb-6 flex justify-end">
+          <button
+            type="button"
+            onClick={refreshCatalog}
+            disabled={loading}
+            className="
+      rounded-[var(--fh-radius)]
+      border-[3px] border-[var(--fh-black)]
+      bg-[var(--fh-yellow)]
+      px-4 py-2
+      text-sm font-black
+      shadow-[var(--fh-shadow)]
+      transition-[transform,box-shadow]
+      hover:translate-x-[2px]
+      hover:translate-y-[2px]
+      hover:shadow-[var(--fh-shadow-hover)]
+      focus-visible:outline-4
+      focus-visible:outline-offset-4
+      focus-visible:outline-blue-600
+      disabled:cursor-not-allowed
+      disabled:opacity-50
+      motion-reduce:transition-none
+    "
+          >
+            {loading ? 'Actualizando...' : '↻ Actualizar catálogo'}
+          </button>
+        </div>
+
       </div>
 
       {/* Contenido */}
@@ -184,33 +283,65 @@ function CatalogPage() {
       ) : fonts.length === 0 ? (
         <p className="font-medium text-lg">No se encontraron fuentes.</p>
       ) : (
-        <div className="grid gap-6 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+
           {fonts.map((font) => (
             <Link
               to={`/catalogo/${font.id}`}
               key={font.id}
-              className="block hover:-translate-y-1 hover:shadow-[6px_6px_0_#000] transition-all duration-200"
+              className="group block min-w-0 rounded-[var(--fh-radius)] focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-blue-600"
             >
-              <Card>
-                <h2 className="text-2xl font-black">{font.name}</h2>
-                <p className="mt-2 text-sm font-bold text-gray-600">Por: {font.profiles?.name || 'Anónimo'}</p>
-                <p className="mt-2">{font.description}</p>
+              <Card className="flex h-full flex-col overflow-hidden p-0 transition-[transform,box-shadow] duration-150 group-hover:-translate-y-1 group-hover:shadow-[7px_7px_0_#000] motion-reduce:transition-none motion-reduce:transform-none">
 
-                {/* Mostramos las etiquetas si es que tiene */}
-                {font.tags && font.tags.length > 0 && (
-                  <div className="flex flex-wrap gap-1 mt-2">
-                    {font.tags.map(tag => (
-                      <span key={tag} className="text-xs font-bold bg-gray-200 border border-black px-2 py-1 rounded">
-                        {tag}
-                      </span>
-                    ))}
+                {/* Franja decorativa */}
+                <div className="fh-halftone-burst relative h-20 overflow-hidden border-b-[3px] border-black bg-[var(--fh-yellow)]">
+                  <div className="relative z-10 flex h-full items-center justify-between px-5">
+                    <span className="rounded-md border-2 border-black bg-white px-3 py-1 text-xs font-black uppercase">
+                      FontHub
+                    </span>
+
+                    <span className="rounded-md border-2 border-black bg-white px-3 py-1 text-xs font-black">
+                      {Number(font.price) > 0
+                        ? `$${font.price}`
+                        : 'Gratis'}
+                    </span>
                   </div>
-                )}
+                </div>
 
-                <div className="mt-4 flex justify-between items-center">
-                  <span className="bg-yellow-300 px-3 py-1 font-bold border-2 border-black rounded">
-                    {font.price > 0 ? `$${font.price}` : 'Gratis'}
-                  </span>
+                {/* Información */}
+                <div className="flex flex-1 flex-col p-5 sm:p-6">
+                  <h2 className="break-words text-xl font-black sm:text-2xl">
+                    {font.name}
+                  </h2>
+
+                  <p className="mt-2 text-sm font-bold text-gray-600">
+                    Por: {font.profiles?.name || 'Anónimo'}
+                  </p>
+
+                  {font.description && (
+                    <p className="mt-3 line-clamp-3 break-words text-sm text-gray-700">
+                      {font.description}
+                    </p>
+                  )}
+
+                  {font.tags?.length > 0 && (
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      {font.tags.map((tag, index) => (
+                        <span
+                          key={`${tag}-${index}`}
+                          className="max-w-full break-all rounded-md border-2 border-black bg-blue-50 px-2 py-1 text-xs font-bold"
+                        >
+                          #{tag}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="mt-auto pt-5">
+                    <span className="inline-flex items-center rounded-md border-2 border-black bg-[var(--fh-blue)] px-3 py-2 text-xs font-black text-white">
+                      Ver detalles →
+                    </span>
+                  </div>
                 </div>
               </Card>
             </Link>

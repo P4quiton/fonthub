@@ -1,4 +1,3 @@
-
 :root {
   /* Paleta de FontHub */
   --fh-yellow: #facc15;
@@ -20,4 +19,64 @@
 body {
   background-color: var(--fh-cream);
   color: var(--fh-black);
+}
+
+:root {
+  /* Puedes dejar lo que ya tienes y sumar estos si quieres */
+  --fh-red: #ef4444;
+  --fh-pink: #ff5d8f;
+  --fh-light-blue: #dbeafe;
+  --fh-light-yellow: #fef08a;
+}
+
+/* Fondo de puntos estilo cómic */
+.fh-halftone {
+  position: relative;
+  overflow: hidden;
+}
+
+.fh-halftone::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(circle, rgba(0, 0, 0, 0.55) 1.4px, transparent 1.5px);
+  background-size: 12px 12px;
+  opacity: 0.35;
+}
+
+/* Variante con sensación de degradado / concentración */
+.fh-halftone-burst {
+  position: relative;
+  overflow: hidden;
+}
+
+.fh-halftone-burst::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(circle, rgba(0, 0, 0, 0.75) 1.5px, transparent 1.6px);
+  background-size: 12px 12px;
+  opacity: 0.55;
+
+  /* Hace que los puntos se concentren más en una zona */
+  -webkit-mask-image: radial-gradient(circle at top right, black 0%, rgba(0, 0, 0, 0.9) 28%, rgba(0, 0, 0, 0.45) 55%, transparent 80%);
+  mask-image: radial-gradient(circle at top right, black 0%, rgba(0, 0, 0, 0.9) 28%, rgba(0, 0, 0, 0.45) 55%, transparent 80%);
+}
+
+/* Encabezado visual estilo cómic */
+.fh-comic-strip {
+  position: relative;
+  overflow: hidden;
+}
+
+.fh-comic-strip::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(circle, rgba(0, 0, 0, 0.35) 1.3px, transparent 1.4px);
+  background-size: 11px 11px;
+  opacity: 0.45;
 }

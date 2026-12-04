@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
-import { listProjects, deleteProject } from '../services/projectsService'
+import {
+    listProjects,
+    getProject,
+    saveProject,
+    deleteProject,
+} from '../services/projectsService'
 import { pressableStyles } from '../components/ui/pressableStyles'
 
 const buttonBase = [
@@ -30,9 +35,12 @@ function ProjectsPage() {
     const [error, setError] = useState('')
     const [message, setMessage] = useState('')
     const [deletingId, setDeletingId] = useState(null)
+    const [renamingId, setRenamingId] = useState(null)
+    const [renameDraft, setRenameDraft] = useState('')
+    const [savingRename, setSavingRename] = useState(false)
 
 
-        useEffect(() => {
+    useEffect(() => {
         let active = true
 
         async function loadProjects() {
@@ -63,6 +71,81 @@ function ProjectsPage() {
             active = false
         }
     }, [])
+
+    function openRename(project) {
+        if (savingRename || deletingId) return
+
+        setRenamingId(project.id)
+        setRenameDraft(project.name)
+        setError('')
+        setMessage('')
+    }
+
+    function cancelRename() {
+        if (savingRename) return
+
+        setRenamingId(null)
+        setRenameDraft('')
+    }
+
+    async function handleRename(event, project) {
+        event.preventDefault()
+
+        if (savingRename || deletingId) return
+
+        const newName = renameDraft.trim()
+
+        if (!newName || newName.length > 150) {
+            setError('El nombre debe tener entre 1 y 150 caracteres.')
+            return
+        }
+
+        if (newName === project.name) {
+            cancelRename()
+            return
+        }
+
+        setSavingRename(true)
+        setError('')
+        setMessage('')
+
+        try {
+            // Recuperar la versión actual del proyecto
+            // antes de modificar su nombre.
+            const currentProject = await getProject(project.id)
+
+            const updatedProject = {
+                ...currentProject,
+                metadata: {
+                    ...currentProject.metadata,
+                    projectName: newName,
+                },
+                updatedAt: new Date().toISOString(),
+            }
+
+            await saveProject(updatedProject)
+
+            setProjects((previous) =>
+                previous.map((item) =>
+                    item.id === project.id
+                        ? { ...item, name: newName }
+                        : item,
+                ),
+            )
+
+            setMessage(`Proyecto renombrado: ${newName}`)
+            setRenamingId(null)
+            setRenameDraft('')
+        } catch (err) {
+            setError(
+                err instanceof Error
+                    ? err.message
+                    : 'No se pudo cambiar el nombre del proyecto.',
+            )
+        } finally {
+            setSavingRename(false)
+        }
+    }
 
     async function handleDelete(project) {
         if (deletingId) return
@@ -190,6 +273,50 @@ function ProjectsPage() {
                                     {formatDate(project.updated_at)}
                                 </p>
 
+                                {renamingId === project.id && (
+                                    <form
+                                        onSubmit={(event) => handleRename(event, project)}
+                                        className="mt-4 rounded-xl border-[3px] border-black bg-yellow-50 p-4"
+                                    >
+                                        <label
+                                            htmlFor={`rename-${project.id}`}
+                                            className="block text-sm font-black"
+                                        >
+                                            Nuevo nombre del proyecto
+                                        </label>
+
+                                        <input
+                                            id={`rename-${project.id}`}
+                                            type="text"
+                                            maxLength={150}
+                                            required
+                                            disabled={savingRename}
+                                            value={renameDraft}
+                                            onChange={(event) => setRenameDraft(event.target.value)}
+                                            className="mt-2 w-full rounded-lg border-[3px] border-black bg-white px-3 py-2 font-semibold focus-visible:outline-4 focus-visible:outline-blue-600"
+                                        />
+
+                                        <div className="mt-3 flex flex-wrap gap-2">
+                                            <button
+                                                type="submit"
+                                                disabled={savingRename}
+                                                className={`${buttonBase} bg-green-300 disabled:opacity-50`}
+                                            >
+                                                {savingRename ? 'Guardando...' : 'Guardar nombre'}
+                                            </button>
+
+                                            <button
+                                                type="button"
+                                                onClick={cancelRename}
+                                                disabled={savingRename}
+                                                className={`${buttonBase} bg-white disabled:opacity-50`}
+                                            >
+                                                Cancelar
+                                            </button>
+                                        </div>
+                                    </form>
+                                )}
+
                                 <div className="mt-auto flex flex-wrap gap-3 pt-6">
                                     <Link
                                         to={`/editor?project=${encodeURIComponent(project.id)}`}
@@ -200,7 +327,20 @@ function ProjectsPage() {
 
                                     <button
                                         type="button"
-                                        disabled={deletingId !== null}
+                                        disabled={savingRename || deletingId !== null}
+                                        onClick={() =>
+                                            renamingId === project.id
+                                                ? cancelRename()
+                                                : openRename(project)
+                                        }
+                                        className={`${buttonBase} bg-yellow-300 disabled:cursor-not-allowed disabled:opacity-50`}
+                                    >
+                                        {renamingId === project.id ? 'Cerrar edición' : '✎ Renombrar'}
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        disabled={deletingId !== null || savingRename}
                                         onClick={() => handleDelete(project)}
                                         className={`${buttonBase} bg-red-200 disabled:cursor-not-allowed disabled:opacity-50`}
                                     >

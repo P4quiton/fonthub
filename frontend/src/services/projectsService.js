@@ -74,11 +74,18 @@ export async function saveProject(project) {
 
     validateProjectId(validatedProject.id)
 
-    const name = validatedProject.metadata.familyName.trim()
 
-    if (name.length > 150) {
-        throw new Error('El nombre del proyecto supera 150 caracteres.')
+    const name = (
+        validatedProject.metadata.projectName ??
+        validatedProject.metadata.familyName
+    ).trim()
+
+    if (!name || name.length > 150) {
+        throw new Error(
+            'El nombre del proyecto debe tener entre 1 y 150 caracteres.',
+        )
     }
+
 
     const { data: existing, error: lookupError } = await supabase
         .from(TABLE)

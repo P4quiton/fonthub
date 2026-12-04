@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../services/supabaseClient'
 import Card from '../components/ui/Card'
+import Button from '../components/ui/Button'
 
 function ModerationPage() {
   const [activeTab, setActiveTab] = useState('reports') // 'reports' o 'suspended'
@@ -110,11 +111,34 @@ function ModerationPage() {
 
   return (
     <main className="mx-auto max-w-5xl px-5 py-12">
-      <h1 className="text-4xl font-black mb-8">Panel de Moderación</h1>
+      <section className="fh-halftone-burst relative mb-8 overflow-hidden rounded-xl border-[3px] border-[var(--fh-black)] bg-[var(--fh-yellow)] p-6 shadow-[var(--fh-shadow)] sm:p-8">
+        <div className="relative z-10 max-w-2xl">
+          <span className="inline-block rounded-lg border-2 border-black bg-white px-3 py-1 text-xs font-black uppercase">
+            FontHub • Administración
+          </span>
 
-      {/* Selector de Pestañas */}
-      <div className="flex gap-4 mb-8">
-        <button
+          <h1 className="mt-4 text-3xl font-black sm:text-4xl">
+            Panel de Moderación
+          </h1>
+
+          <p className="mt-3 font-semibold">
+            Revisa reportes, administra publicaciones suspendidas
+            y ayuda a mantener segura la comunidad.
+          </p>
+        </div>
+      </section>
+
+
+      {/* Selector de pestañas */}
+      <div
+        className="mb-8 flex flex-wrap gap-4"
+        role="tablist"
+        aria-label="Secciones de moderación"
+      >
+        <Button
+          variant={activeTab === 'reports' ? 'primary' : 'neutral'}
+          role="tab"
+          aria-selected={activeTab === 'reports'}
           onClick={() => {
             if (activeTab !== 'reports') {
               setLoading(true)
@@ -122,11 +146,14 @@ function ModerationPage() {
               setActiveTab('reports')
             }
           }}
-          className={`font-black px-4 py-2 border-4 border-black rounded-xl transition-all ${activeTab === 'reports' ? 'bg-yellow-300 shadow-none translate-y-1' : 'bg-white shadow-[4px_4px_0_#000]'}`}
         >
-          Reportes Pendientes
-        </button>
-        <button
+          Reportes pendientes
+        </Button>
+
+        <Button
+          variant={activeTab === 'suspended' ? 'primary' : 'neutral'}
+          role="tab"
+          aria-selected={activeTab === 'suspended'}
           onClick={() => {
             if (activeTab !== 'suspended') {
               setLoading(true)
@@ -134,10 +161,9 @@ function ModerationPage() {
               setActiveTab('suspended')
             }
           }}
-          className={`font-black px-4 py-2 border-4 border-black rounded-xl transition-all ${activeTab === 'suspended' ? 'bg-yellow-300 shadow-none translate-y-1' : 'bg-white shadow-[4px_4px_0_#000]'}`}
         >
-          Fuentes Suspendidas
-        </button>
+          Fuentes suspendidas
+        </Button>
       </div>
 
       {/* VISTA 1: REPORTES */}
@@ -147,16 +173,53 @@ function ModerationPage() {
             <p className="font-bold text-green-600">No hay reportes pendientes.</p>
           ) : (
             reports.map((r) => (
-              <Card key={r.id} className="border-l-8 border-red-500">
-                <h2 className="text-2xl font-black">Fuente reportada: {r.fonts?.name}</h2>
-                <p className="mt-2"><strong>Motivo:</strong> {r.reason}</p>
-                <div className="mt-4 flex gap-4">
-                  <button onClick={() => handleAction('suspend', r.id, r.fonts.id)} className="bg-red-500 text-white font-bold px-4 py-2 rounded border-2 border-black hover:bg-red-600">
-                    Suspender Fuente
-                  </button>
-                  <button onClick={() => handleAction('dismiss', r.id)} className="bg-gray-200 text-black font-bold px-4 py-2 rounded border-2 border-black hover:bg-gray-300">
-                    Descartar Reporte
-                  </button>
+              <Card
+                key={r.id}
+                className="overflow-hidden border-l-[8px] border-l-[var(--fh-coral)]"
+              >
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="rounded-md border-2 border-black bg-[var(--fh-coral)] px-3 py-1 text-xs font-black uppercase">
+                    Reporte pendiente
+                  </span>
+                </div>
+
+                <h2 className="mt-4 text-xl font-black sm:text-2xl">
+                  {r.fonts?.name ?? 'Fuente no disponible'}
+                </h2>
+
+                <div className="mt-4 space-y-3">
+                  <div className="rounded-lg border-2 border-black bg-[var(--fh-cream)] p-3">
+                    <p className="text-sm font-black">Motivo del reporte</p>
+                    <p className="mt-1 whitespace-pre-wrap break-words text-sm">
+                      {r.reason}
+                    </p>
+                  </div>
+
+                  {r.details && (
+                    <div className="rounded-lg border-2 border-black bg-blue-50 p-3">
+                      <p className="text-sm font-black">Detalles adicionales</p>
+                      <p className="mt-1 whitespace-pre-wrap break-words text-sm">
+                        {r.details}
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                <div className="mt-5 flex flex-wrap gap-3">
+                  <Button
+                    variant="danger"
+                    onClick={() => handleAction('suspend', r.id, r.fonts?.id)}
+                    disabled={!r.fonts?.id}
+                  >
+                    Suspender fuente
+                  </Button>
+
+                  <Button
+                    variant="neutral"
+                    onClick={() => handleAction('dismiss', r.id)}
+                  >
+                    Descartar reporte
+                  </Button>
                 </div>
               </Card>
             ))
@@ -171,44 +234,68 @@ function ModerationPage() {
             <p className="font-bold text-green-600">No hay fuentes suspendidas.</p>
           ) : (
             suspendedFonts.map((font) => (
-              <Card key={font.id} className="border-l-8 border-gray-500 bg-gray-50">
-                <h2 className="text-2xl font-black">{font.name}</h2>
-                <p className="text-sm font-bold text-gray-600">Autor: {font.profiles?.name}</p>
-                {/* BOTONES O CONFIRMACIÓN DE BORRADO */}
+              <Card
+                key={font.id}
+                className="overflow-hidden border-l-[8px] border-l-gray-500"
+              >
+                <span className="inline-block rounded-md border-2 border-black bg-gray-200 px-3 py-1 text-xs font-black uppercase">
+                  Fuente suspendida
+                </span>
+
+                <h2 className="mt-4 text-xl font-black sm:text-2xl">
+                  {font.name}
+                </h2>
+
+                <p className="mt-2 text-sm font-semibold text-gray-700">
+                  Autor: {font.profiles?.name || 'Sin nombre registrado'}
+                </p>
+
                 {fontToDelete === font.id ? (
-                  <div className="mt-4 p-4 bg-red-100 border-4 border-red-500 rounded-xl">
-                    <p className="font-bold text-red-700 mb-4 text-sm">
-                      ¿Estás seguro de que quieres retirar esta fuente del catálogo? Dejará de estar disponible para el público, pero se conservarán los registros de compras y reportes asociados.
+                  <div
+                    className="mt-5 rounded-xl border-[3px] border-red-600 bg-red-50 p-4"
+                    role="group"
+                    aria-label="Confirmar retirada de fuente"
+                  >
+                    <p className="font-black text-red-800">
+                      ¿Retirar esta fuente del catálogo?
                     </p>
-                    <div className="flex gap-2">
-                      <button
+
+                    <p className="mt-2 text-sm text-red-900">
+                      La publicación dejará de estar disponible para el público,
+                      pero se conservarán los registros de compras y reportes.
+                    </p>
+
+                    <div className="mt-4 flex flex-wrap gap-3">
+                      <Button
+                        variant="danger"
                         onClick={() => handleAction('delete', font.id)}
-                        className="bg-red-700 text-white font-bold px-4 py-2 rounded border-2 border-black hover:bg-red-800 transition-colors"
                       >
                         Sí, retirar fuente
-                      </button>
-                      <button
+                      </Button>
+
+                      <Button
+                        variant="neutral"
                         onClick={() => setFontToDelete(null)}
-                        className="bg-gray-200 text-black font-bold px-4 py-2 rounded border-2 border-black hover:bg-gray-300 transition-colors"
                       >
                         Cancelar
-                      </button>
+                      </Button>
                     </div>
                   </div>
                 ) : (
-                  <div className="mt-4 flex gap-4">
-                    <button
+                  <div className="mt-5 flex flex-wrap gap-3">
+                    <Button
+                      variant="success"
                       onClick={() => handleAction('restore', font.id)}
-                      className="bg-green-500 text-white font-bold px-4 py-2 rounded border-2 border-black hover:bg-green-600 transition-colors"
                     >
                       Restaurar
-                    </button>
-                    <button
+                    </Button>
+
+                    <Button
+                      variant="danger"
                       onClick={() => setFontToDelete(font.id)}
-                      className="bg-red-700 text-white font-bold px-4 py-2 rounded border-2 border-black hover:bg-red-800 transition-colors"
                     >
                       Retirar del catálogo
-                    </button>
+                    </Button>
                   </div>
                 )}
               </Card>
