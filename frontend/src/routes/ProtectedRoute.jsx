@@ -1,4 +1,3 @@
-
 import { Navigate, Outlet, useLocation } from 'react-router'
 
 function ProtectedRoute({ user, loading }) {
@@ -17,7 +16,7 @@ function ProtectedRoute({ user, loading }) {
       <Navigate
         to="/login"
         replace
-        state={{ from: location.pathname }}
+        state={{ from: location.pathname + location.search }}
       />
     )
   }

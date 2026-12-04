@@ -14,7 +14,7 @@ const navigation = [
 ]
 
 function Header({ user, userRole, onLogout }) { // <-- Agregamos userRole aquí
-    const [menuOpen, setMenuOpen] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
 
   // Clonamos el arreglo de navegación y agregamos Moderación si es admin
   const navItems = [...navigation]
@@ -23,10 +23,14 @@ function Header({ user, userRole, onLogout }) { // <-- Agregamos userRole aquí
   }
 
   const linkClass = ({ isActive }) =>
-    `rounded-lg px-3 py-2 text-sm font-bold transition-colors ${isActive
-      ? 'bg-yellow-300 text-black'
-      : 'hover:bg-yellow-100'
-    }`
+    [
+      'rounded-lg px-3 py-2 text-sm font-bold',
+      'transition-colors focus-visible:outline-2',
+      'focus-visible:outline-offset-2 focus-visible:outline-black',
+      isActive
+        ? 'bg-yellow-300 text-black'
+        : 'hover:bg-yellow-100',
+    ].join(' ')
 
   function closeMenu() {
     setMenuOpen(false)
@@ -42,7 +46,7 @@ function Header({ user, userRole, onLogout }) { // <-- Agregamos userRole aquí
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-4">
         <Link
           to="/"
-          className="text-2xl font-black tracking-tight"
+          className="rounded-lg px-2 py-1 text-2xl font-black tracking-tight transition-colors hover:bg-yellow-100"
           onClick={closeMenu}
         >
           FontHub
@@ -51,7 +55,7 @@ function Header({ user, userRole, onLogout }) { // <-- Agregamos userRole aquí
         {/* Navegación de escritorio */}
         <nav
           aria-label="Navegación principal"
-          className="hidden items-center gap-2 md:flex"
+          className="hidden items-center gap-2 xl:flex"
         >
           {navItems.map((item) => (
             <NavLink
@@ -65,7 +69,7 @@ function Header({ user, userRole, onLogout }) { // <-- Agregamos userRole aquí
         </nav>
 
         {/* Acciones de escritorio */}
-        <div className="hidden items-center gap-3 md:flex">
+        <div className="hidden items-center gap-3 xl:flex">
           {user ? (
             <>
               <NotificationBell />
@@ -101,7 +105,7 @@ function Header({ user, userRole, onLogout }) { // <-- Agregamos userRole aquí
           aria-expanded={menuOpen}
           aria-controls="mobile-navigation"
           onClick={() => setMenuOpen((open) => !open)}
-          className={`${pressableStyles} rounded-lg border-2 border-black bg-yellow-300 px-4 py-2 font-bold md:hidden`}
+          className={`${pressableStyles} rounded-lg border-2 border-black bg-yellow-300 px-4 py-2 font-bold xl:hidden`}
         >
           {menuOpen ? 'Cerrar' : 'Menú'}
         </button>
@@ -112,14 +116,14 @@ function Header({ user, userRole, onLogout }) { // <-- Agregamos userRole aquí
         <nav
           id="mobile-navigation"
           aria-label="Navegación móvil"
-          className="space-y-3 border-t-2 border-black px-5 py-4 md:hidden"
+          className="space-y-3 border-t-2 border-black px-5 py-4 xl:hidden"
         >
           {navItems.map((item) => ( // <-- CAMBIA navigation POR navItems AQUÍ
             <NavLink
               key={item.to}
               to={item.to}
               className={({ isActive }) =>
-                `block ${linkClass({ isActive })}`
+                `${linkClass({ isActive })} block border-2 border-black`
               }
               onClick={closeMenu}
             >
