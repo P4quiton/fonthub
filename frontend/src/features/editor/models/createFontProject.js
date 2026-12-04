@@ -8,6 +8,7 @@
 
 export function createFontProject({
   familyName = 'Mi nueva fuente',
+  projectName = familyName,
   styleName = 'Regular',
   author = '',
 } = {}) {
@@ -17,6 +18,7 @@ export function createFontProject({
     id: crypto.randomUUID(),
 
     metadata: {
+      projectName,
       familyName,
       styleName,
       author,

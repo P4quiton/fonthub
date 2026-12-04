@@ -71,7 +71,15 @@ function NotificationInbox({ userId }) {
           loadNotifications()
         },
       )
-      .subscribe()
+      .subscribe((status, error) => {
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          console.warn(
+            'No se pudo conectar Realtime de notificaciones:',
+            status,
+            error,
+          )
+        }
+      })
 
     return () => {
       active = false

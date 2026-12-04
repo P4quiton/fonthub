@@ -51,9 +51,13 @@ function EditorPage({ onUnsavedChangesChange }) {
     const [savingCloud, setSavingCloud] = useState(false)
     const [cloudSavedSnapshot, setCloudSavedSnapshot] = useState(null)
     const [project, setProject] = useState(() => createFontProject())
+    const [isRenaming, setIsRenaming] = useState(false)
+    const [projectNameDraft, setProjectNameDraft] = useState('')
+    const [renameError, setRenameError] = useState('')
     const [past, setPast] = useState([])
     const [future, setFuture] = useState([])
     const [selectedUnicode, setSelectedUnicode] = useState(65)
+    const [hoveredSegment, setHoveredSegment] = useState(null)
     const [exportMessage, setExportMessage] = useState('')
     const [exportError, setExportError] = useState('')
     const [projectMessage, setProjectMessage] = useState('')
@@ -222,6 +226,9 @@ function EditorPage({ onUnsavedChangesChange }) {
 
                 const restoredSnapshot = getProjectSnapshot(restoredProject)
                 setProject(restoredProject)
+                setIsRenaming(false)
+                setProjectNameDraft('')
+                setRenameError('')
                 setSavedSnapshot(getProjectSnapshot(restoredProject))
                 setCloudSavedSnapshot(restoredSnapshot)
 
@@ -236,7 +243,7 @@ function EditorPage({ onUnsavedChangesChange }) {
                 setBackupRequested(false)
                 setProjectError('')
                 setProjectMessage(
-                    `Proyecto recuperado desde Supabase: ${restoredProject.metadata.familyName}`,
+                    `Proyecto recuperado desde Supabase: ${restoredProject.metadata.projectName ?? restoredProject.metadata.familyName}`
                 )
 
                 loadedCloudProjectRef.current = cloudProjectId
@@ -570,6 +577,9 @@ function EditorPage({ onUnsavedChangesChange }) {
 
             clearCloudProjectFromUrl()
             setProject(restoredProject)
+            setIsRenaming(false)
+            setProjectNameDraft('')
+            setRenameError('')
             setSavedSnapshot(getProjectSnapshot(restoredProject))
             setCloudSavedSnapshot(null)
             setEditorSession((previous) => previous + 1)
@@ -588,7 +598,7 @@ function EditorPage({ onUnsavedChangesChange }) {
             setExportError('')
 
             setProjectMessage(
-                `Proyecto abierto: ${restoredProject.metadata.familyName}`,
+                `Proyecto abierto: ${restoredProject.metadata.projectName ?? restoredProject.metadata.familyName}`
             )
         } catch (error) {
             console.error('Error al abrir proyecto:', error)
@@ -603,6 +613,71 @@ function EditorPage({ onUnsavedChangesChange }) {
             event.target.value = ''
         }
     }
+
+    function handleRenameProject() {
+        const newName = projectNameDraft.trim()
+
+        if (!newName || newName.length > 150) {
+            setRenameError(
+                'El nombre debe tener entre 1 y 150 caracteres.',
+            )
+            return
+        }
+
+        const currentName = (
+            project.metadata.projectName ??
+            project.metadata.familyName
+        ).trim()
+
+        if (newName !== currentName) {
+            const updatedMetadata = {
+                ...project.metadata,
+                projectName: newName,
+            }
+
+            setProject((previous) => ({
+                ...previous,
+                metadata: updatedMetadata,
+                updatedAt: new Date().toISOString(),
+            }))
+
+            // Mantener el nombre actualizado en los estados
+            // del historial para que Deshacer/Rehacer solo
+            // afecten a la edición de glifos.
+            setPast((previous) =>
+                previous.map((snapshot) => ({
+                    ...snapshot,
+                    metadata: {
+                        ...snapshot.metadata,
+                        projectName: newName,
+                    },
+                })),
+            )
+
+            setFuture((previous) =>
+                previous.map((snapshot) => ({
+                    ...snapshot,
+                    metadata: {
+                        ...snapshot.metadata,
+                        projectName: newName,
+                    },
+                })),
+            )
+        }
+
+        setIsRenaming(false)
+        setRenameError('')
+    }
+
+    function openRenameProject() {
+        setProjectNameDraft(
+            project.metadata.projectName ??
+            project.metadata.familyName,
+        )
+        setRenameError('')
+        setIsRenaming(true)
+    }
+
 
     function handleNewProject() {
         if (hasUnsavedChanges) {
@@ -619,6 +694,9 @@ function EditorPage({ onUnsavedChangesChange }) {
         clearCloudProjectFromUrl()
 
         setProject(newProject)
+        setIsRenaming(false)
+        setProjectNameDraft('')
+        setRenameError('')
         setSavedSnapshot(getProjectSnapshot(newProject))
         setCloudSavedSnapshot(null)
         setEditorSession((previous) => previous + 1)
@@ -754,9 +832,91 @@ function EditorPage({ onUnsavedChangesChange }) {
                         Editor de fuentes
                     </h1>
 
-                    <p className="mt-2 font-medium">
-                        {project.metadata.familyName} — {project.metadata.styleName}
+                    <div className="mt-3 flex flex-wrap items-center gap-3">
+                        <p className="font-black">
+                            {project.metadata.projectName ??
+                                project.metadata.familyName}
+                        </p>
+
+                        <button
+                            type="button"
+                            onClick={openRenameProject}
+                            disabled={editorLocked || savingCloud}
+                            className={`
+                                ${pressableStyles}
+                                rounded-lg border-2 border-black
+                                bg-yellow-300 px-3 py-1
+                                text-xs font-black
+                                disabled:cursor-not-allowed
+                                disabled:opacity-50
+                            `}
+                        >
+                            ✎ Renombrar
+                        </button>
+                    </div>
+
+                    <p className="mt-2 text-sm font-medium text-gray-700">
+                        Familia tipográfica: {project.metadata.familyName}
+                        {' · '}
+                        {project.metadata.styleName}
                     </p>
+
+                    {isRenaming && (
+                        <form
+                            onSubmit={(event) => {
+                                event.preventDefault()
+                                handleRenameProject()
+                            }}
+                            className="mt-4 max-w-md rounded-xl border-[3px] border-black bg-white p-4 shadow-[var(--fh-shadow)]"
+                        >
+                            <label
+                                htmlFor="studio-project-name"
+                                className="block text-sm font-black"
+                            >
+                                Nombre del proyecto
+                            </label>
+
+                            <input
+                                id="studio-project-name"
+                                type="text"
+                                maxLength={150}
+                                value={projectNameDraft}
+                                onChange={(event) => {
+                                    setProjectNameDraft(event.target.value)
+                                    setRenameError('')
+                                }}
+                                className="mt-2 w-full rounded-lg border-[3px] border-black bg-white px-3 py-2 font-semibold focus-visible:outline-4 focus-visible:outline-blue-600"
+                                autoFocus
+                            />
+
+                            {renameError && (
+                                <p role="alert" className="mt-2 text-sm font-bold text-red-700">
+                                    {renameError}
+                                </p>
+                            )}
+
+                            <div className="mt-3 flex flex-wrap gap-2">
+                                <button
+                                    type="submit"
+                                    className="rounded-lg border-2 border-black bg-green-300 px-4 py-2 text-sm font-black"
+                                >
+                                    Confirmar nombre
+                                </button>
+
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setIsRenaming(false)
+                                        setRenameError('')
+                                    }}
+                                    className="rounded-lg border-2 border-black bg-gray-200 px-4 py-2 text-sm font-black"
+                                >
+                                    Cancelar
+                                </button>
+                            </div>
+                        </form>
+                    )}
+
                 </div>
 
                 <span className="rounded-lg border-2 border-black bg-white px-4 py-2 text-sm font-bold">
@@ -810,7 +970,7 @@ function EditorPage({ onUnsavedChangesChange }) {
                         disabled:hover:shadow-[4px_4px_0_#000]
                     `}
                 >
-                    ↶ Deshacer contorno
+                    ↶ Deshacer dibujo
                 </button>
 
                 <button
@@ -828,7 +988,7 @@ function EditorPage({ onUnsavedChangesChange }) {
                         disabled:hover:shadow-[4px_4px_0_#000]
                     `}
                 >
-                    ↷ Rehacer contorno
+                    ↷ Rehacer dibujo
                 </button>
 
 
@@ -992,14 +1152,19 @@ function EditorPage({ onUnsavedChangesChange }) {
                             </span>
                         </div>
 
-                        {/* Lienzo vectorial reutilizable*/}
-                        <div className="p-4 sm:p-6">
+                        {/* Lienzo vectorial responsive */}
+                        <div className="min-w-0 p-3 sm:p-4">
                             <GlyphCanvas
                                 key={`${editorSession}-${selectedUnicode}`}
                                 glyph={selectedGlyph}
                                 metrics={project.metrics}
                                 onContourComplete={handleContourComplete}
                                 onNodeMove={handleNodeMove}
+                                hoveredSegment={
+                                    hoveredSegment?.unicode === selectedUnicode
+                                        ? hoveredSegment
+                                        : null
+                                }
                             />
                         </div>
                     </div>
@@ -1112,6 +1277,24 @@ function EditorPage({ onUnsavedChangesChange }) {
                                                     cursor-pointer rounded-lg border-2 border-black
                                                     bg-purple-100 px-3 py-2 text-sm font-bold
                                                 `}
+                                                onMouseEnter={() =>
+                                                    setHoveredSegment({
+                                                        unicode: selectedUnicode,
+                                                        contourIndex,
+                                                        commandIndex,
+                                                        closing: false,
+                                                    })
+                                                }
+                                                onMouseLeave={() => setHoveredSegment(null)}
+                                                onFocus={() =>
+                                                    setHoveredSegment({
+                                                        unicode: selectedUnicode,
+                                                        contourIndex,
+                                                        commandIndex,
+                                                        closing: false,
+                                                    })
+                                                }
+                                                onBlur={() => setHoveredSegment(null)}
                                             >
                                                 Curvar contorno {contourIndex + 1},
                                                 segmento {commandIndex}
@@ -1152,6 +1335,22 @@ function EditorPage({ onUnsavedChangesChange }) {
                                             cursor-pointer rounded-lg border-2 border-black
                                             bg-orange-100 px-3 py-2 text-sm font-bold
                                         `}
+                                        onMouseEnter={() =>
+                                            setHoveredSegment({
+                                                unicode: selectedUnicode,
+                                                contourIndex,
+                                                closing: true,
+                                            })
+                                        }
+                                        onMouseLeave={() => setHoveredSegment(null)}
+                                        onFocus={() =>
+                                            setHoveredSegment({
+                                                unicode: selectedUnicode,
+                                                contourIndex,
+                                                closing: true,
+                                            })
+                                        }
+                                        onBlur={() => setHoveredSegment(null)}
                                     >
                                         Curvar lado de cierre del contorno {contourIndex + 1}
                                     </button>

@@ -85,6 +85,7 @@ function GlyphCanvas({
     metrics,
     onContourComplete,
     onNodeMove,
+    hoveredSegment = null,
 }) {
     const gridId = useId().replace(/:/g, '-')
     const svgRef = useRef(null)
@@ -112,6 +113,52 @@ function GlyphCanvas({
 
     const displayNodes = getContourNodes(displayContours)
     const displayControls = getQuadraticControls(displayContours)
+
+    const highlightedPath = (() => {
+        if (!hoveredSegment) return null
+
+        const contour = displayContours[hoveredSegment.contourIndex]
+
+        if (!contour) return null
+
+        if (hoveredSegment.closing) {
+            const first = contour[0]
+            const previous = contour.at(-2)
+
+            if (
+                first?.type !== 'M' ||
+                contour.at(-1)?.type !== 'Z' ||
+                !previous ||
+                !Number.isFinite(previous.x) ||
+                !Number.isFinite(previous.y)
+            ) {
+                return null
+            }
+
+            return `
+            M ${previous.x} ${BASELINE - previous.y}
+            L ${first.x} ${BASELINE - first.y}
+        `
+        }
+
+        const index = hoveredSegment.commandIndex
+        const command = contour[index]
+        const previous = contour[index - 1]
+
+        if (
+            command?.type !== 'L' ||
+            !previous ||
+            !Number.isFinite(previous.x) ||
+            !Number.isFinite(previous.y)
+        ) {
+            return null
+        }
+
+        return `
+        M ${previous.x} ${BASELINE - previous.y}
+        L ${command.x} ${BASELINE - command.y}
+    `
+    })()
 
     function changeTool(nextTool) {
         if (draggingNode) return
@@ -261,7 +308,7 @@ function GlyphCanvas({
     }
 
     return (
-        <div className="space-y-3">
+        <div className="flex min-w-0 flex-col gap-3">
             {/* Herramientas */}
             <div className="flex flex-wrap gap-3">
                 <button
@@ -344,7 +391,7 @@ function GlyphCanvas({
                 </p>
             )}
 
-            {/* Lienzo */}
+            {/* Lienzo responsive */}
             <svg
                 ref={svgRef}
                 onPointerDown={handleCanvasPointerDown}
@@ -352,10 +399,22 @@ function GlyphCanvas({
                 onPointerUp={handleCanvasPointerUp}
                 onPointerCancel={handleCanvasPointerCancel}
                 viewBox="0 0 1000 1000"
+                preserveAspectRatio="xMidYMid meet"
                 role="img"
                 aria-label={`Lienzo vectorial del glifo ${glyph.name}`}
-                className="aspect-square w-full touch-none rounded-lg border-2 border-black bg-white"
+                className="
+                    mx-auto block
+                    aspect-square
+                    touch-none
+                    rounded-lg
+                    border-2 border-black
+                    bg-white
+                "
+                style={{
+                    width: 'min(100%, 60dvh, 640px)',
+                }}
             >
+
                 <defs>
                     <pattern
                         id={gridId}
@@ -445,6 +504,29 @@ function GlyphCanvas({
                         pointerEvents="none"
                     />
                 ))}
+
+                {/* Resaltado temporal del segmento Bézier seleccionado */}
+                {highlightedPath && (
+                    <g pointerEvents="none">
+                        <path
+                            d={highlightedPath}
+                            fill="none"
+                            stroke="#ef4444"
+                            strokeWidth="22"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            opacity="0.8"
+                        />
+                        <path
+                            d={highlightedPath}
+                            fill="none"
+                            stroke="#fef08a"
+                            strokeWidth="9"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                        />
+                    </g>
+                )}
 
                 {/* Guías de los puntos de control Bézier */}
                 {tool === 'select' && displayControls.map((control) => (

@@ -44,6 +44,20 @@ export function validateFontProject(project) {
 
   const { metadata, metrics, glyphs } = project
 
+
+  if (metadata.projectName !== undefined) {
+    if (
+      typeof metadata.projectName !== 'string' ||
+      !metadata.projectName.trim() ||
+      metadata.projectName.trim().length > 150
+    ) {
+      throw new Error(
+        'El nombre del proyecto debe tener entre 1 y 150 caracteres.',
+      )
+    }
+  }
+
+
   if (
     typeof metadata.familyName !== 'string' ||
     !metadata.familyName.trim() ||
